@@ -122,6 +122,7 @@ async function requireRole(roles) {
   if (roles && !roles.includes(profile.role)) { window.location.replace("dashboard.html?denied=1"); return null; }
   renderTopbar(profile);
   document.body.classList.remove("guard"); // page content is hidden until the role check passes
+  if (profile.role === "team_leader" && window.startLeaderAlerts) startLeaderAlerts(profile);
   if (new URLSearchParams(location.search).has("denied")) {
     toast("You don't have access to that page.", "error");
     history.replaceState(null, "", location.pathname);
@@ -141,6 +142,9 @@ function renderTopbar(profile) {
     <nav class="nav">${links.map(([href, text]) =>
       `<a href="${href}" class="${here === href || (here === "" && href === "dashboard.html") ? "active" : ""}">${text}</a>`).join("")}</nav>
     <div class="user">
+      ${profile.role === "team_leader" ? `
+        <button class="btn ghost small" id="enableAlertsBtn" hidden>&#128276; Enable alerts</button>
+        <a class="bell" id="bellBtn" href="approvals.html" title="Pending approvals">&#128276;<span class="bell-count">0</span></a>` : ""}
       <span><strong>${escapeHtml(profile.full_name || profile.username)}</strong>
         <span class="role-tag">${ROLE_LABEL[profile.role]}</span></span>
       <button class="btn ghost small" id="logoutBtn">Logout</button>

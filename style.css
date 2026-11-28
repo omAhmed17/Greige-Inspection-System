@@ -361,6 +361,41 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
   opacity: 0; transition: opacity 0.1s; white-space: nowrap;
 }
 
+/* ---------- Leader alerts ---------- */
+.bell {
+  position: relative; font-size: 20px; text-decoration: none; line-height: 1;
+  padding: 6px 8px; border-radius: 8px; filter: grayscale(1); opacity: 0.6;
+}
+.bell:hover { background: var(--bg); }
+.bell.has { filter: none; opacity: 1; animation: ring 1.2s ease-in-out infinite; }
+.bell-count {
+  position: absolute; top: -2px; right: -4px; min-width: 18px; height: 18px; padding: 0 5px;
+  border-radius: 999px; background: var(--bad); color: #fff; font-size: 11px; font-weight: 700;
+  display: none; align-items: center; justify-content: center; font-family: inherit;
+}
+.bell.has .bell-count { display: flex; }
+@keyframes ring { 0%, 60%, 100% { transform: rotate(0); } 10%, 30% { transform: rotate(14deg); } 20%, 40% { transform: rotate(-14deg); } }
+
+#alertModal {
+  position: fixed; inset: 0; z-index: 200; background: rgba(15, 23, 42, 0.55);
+  display: flex; align-items: center; justify-content: center; padding: 20px;
+}
+.alert-card {
+  background: var(--card); border-radius: 16px; width: 100%; max-width: 480px; padding: 28px;
+  box-shadow: 0 25px 60px rgba(0, 0, 0, 0.35); border-top: 6px solid var(--bad);
+  animation: pop 0.25s ease-out;
+}
+.alert-bell { font-size: 42px; text-align: center; animation: ring 1.2s ease-in-out infinite; }
+.alert-card h2 { text-align: center; font-size: 20px; margin: 8px 0 18px; }
+.alert-card ul { list-style: none; max-height: 300px; overflow: auto; margin-bottom: 8px; }
+.alert-card li {
+  border: 1px solid var(--border); border-left: 4px solid var(--sample);
+  border-radius: 8px; padding: 10px 12px; margin-bottom: 8px; font-size: 14px;
+}
+.alert-card li.defect { border-left-color: var(--defect); }
+.alert-actions-row { display: flex; gap: 10px; justify-content: flex-end; margin-top: 16px; }
+@keyframes pop { from { transform: scale(0.9); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+
 /* ---------- Toast ---------- */
 #toast {
   position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%) translateY(20px);
