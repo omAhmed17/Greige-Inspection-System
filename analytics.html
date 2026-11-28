@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Analytics – Greige Inspection System</title>
+  <link rel="preconnect" href="https://cdn.jsdelivr.net"><link rel="preconnect" href="https://envbdzsnwhtssvyfttgn.supabase.co" crossorigin>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body class="guard">
+  <header class="topbar" id="topbar"></header>
+
+  <main>
+    <div class="panel-head">
+      <div>
+        <h1 class="page-title">Analytics</h1>
+        <p class="page-sub" style="margin:0">Samples and defects by day, machine, option and supervisor.</p>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button class="btn ghost" id="exportSummary">&#8681; Export summary CSV</button>
+        <button class="btn" id="exportData">&#8681; Export data CSV</button>
+      </div>
+    </div>
+
+    <div class="filters" style="margin-top:20px">
+      <div>
+        <label for="range">Period</label>
+        <select id="range">
+          <option value="0">Today</option>
+          <option value="7">Last 7 days</option>
+          <option value="30" selected>Last 30 days</option>
+          <option value="90">Last 90 days</option>
+          <option value="month">This month</option>
+          <option value="all">All time</option>
+          <option value="custom">Custom...</option>
+        </select>
+      </div>
+      <div class="custom" hidden><label for="from">From</label><input id="from" type="date"></div>
+      <div class="custom" hidden><label for="to">To</label><input id="to" type="date"></div>
+      <div>
+        <label for="kind">Type</label>
+        <select id="kind">
+          <option value="">Samples & Defects</option>
+          <option value="sample">Samples</option>
+          <option value="defect">Defects</option>
+        </select>
+      </div>
+      <div>
+        <label for="status">Status</label>
+        <select id="status">
+          <option value="">All statuses</option>
+          <option value="pending">Pending</option>
+          <option value="approved">Approved</option>
+          <option value="rejected">Rejected</option>
+        </select>
+      </div>
+      <div>
+        <label for="machine">Machine</label>
+        <input id="machine" type="text" list="machineList" placeholder="All machines">
+        <datalist id="machineList"></datalist>
+      </div>
+    </div>
+
+    <div class="kpis" id="kpis"></div>
+
+    <div class="charts">
+      <section class="panel wide">
+        <div class="panel-head">
+          <h3>Submissions per day</h3>
+          <div class="legend">
+            <span><i style="background:var(--series-1)"></i>Samples</span>
+            <span><i style="background:var(--series-2)"></i>Defects</span>
+          </div>
+        </div>
+        <div id="perDay"></div>
+      </section>
+      <section class="panel"><h3>Top machines</h3><div id="byMachine"></div></section>
+      <section class="panel"><h3>Top defects</h3><div id="byDefect"></div></section>
+      <section class="panel"><h3>Sample options</h3><div id="byOption"></div></section>
+      <section class="panel"><h3>By supervisor</h3><div id="bySupervisor"></div></section>
+    </div>
+
+    <section class="panel">
+      <div class="panel-head"><h3>All records <span id="rowCount" style="color:var(--muted);font-weight:400"></span></h3></div>
+      <div class="table-wrap" style="max-height:460px;overflow:auto"><table id="table"></table></div>
+    </section>
+  </main>
+
+  <div id="tooltip"></div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/dist/umd/supabase.min.js"></script>
+  <script src="config.js"></script>
+  <script src="app.js"></script>
+  <script>
+    (async () => {
+      const me = await requireRole(["team_leader"]);
+      if (!me) return;
+
+      document.getElementById("machineList").innerHTML = ALL_MACHINES.map(m => `<option value="${m}">`).join("");
+
+      let rows = [];        // rows after all filters
+      let range = {};       // { from: Date, to: Date }
+
+      const dayKey = d => { const x = new Date(d); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}-${String(x.getDate()).padStart(2, "0")}`; };
+      const startOfDay = d => { const x = new Date(d); x.setHours(0, 0, 0, 0); return x; };
+
+      function getRange() {
+        const v = document.getElementById("range").value;
+        const today = startOfDay(new Date());
+        const tomorrow = new Date(today); tomorrow.setDate(today.getDate() + 1);
+        document.querySelectorAll(".custom").forEach(el => (el.hidden = v !== "custom"));
+        if (v === "all") return { from: null, to: null };
+        if (v === "month") return { from: new Date(today.getFullYear(), today.getMonth(), 1), to: tomorrow };
+        if (v === "custom") {
+          const f = document.getElementById("from").value, t = document.getElementById("to").value;
+          const to = t ? new Date(t + "T00:00:00") : new Date(today);
+          to.setDate(to.getDate() + 1);
+          return { from: f ? new Date(f + "T00:00:00") : null, to };
+        }
+        const from = new Date(today); from.setDate(today.getDate() - Number(v) + (v === "0" ? 0 : 1));
+        return { from, to: tomorrow };
+      }
+
+      async function load() {
+        range = getRange();
+        try {
+          let data = await fetchSubmissions({
+            kind: document.getElementById("kind").value,
+            status: document.getElementById("status").value,
+            from: range.from && range.from.toISOString(),
+            to: range.to && range.to.toISOString()
+          });
+          const m = document.getElementById("machine").value.trim();
+          if (m) data = data.filter(r => r.machine_no === m);
+          rows = data;
+          render();
+        } catch (ex) {
+          document.getElementById("kpis").innerHTML = `<div class="empty">Could not load: ${escapeHtml(ex.message)}</div>`;
+        }
+      }
+
+      const countBy = (list, fn) => {
+        const map = new Map();
+        list.forEach(r => { const k = fn(r); if (k != null && k !== "") map.set(k, (map.get(k) || 0) + 1); });
+        return [...map.entries()].sort((a, b) => b[1] - a[1]);
+      };
+
+      /* ---------- tooltip ---------- */
+      const tip = document.getElementById("tooltip");
+      document.addEventListener("mousemove", e => {
+        const t = e.target.closest("[data-tip]");
+        if (!t) { tip.style.opacity = 0; return; }
+        tip.innerHTML = t.dataset.tip;
+        tip.style.opacity = 1;
+        const x = Math.min(e.clientX + 14, window.innerWidth - tip.offsetWidth - 8);
+        tip.style.left = x + "px";
+        tip.style.top = (e.clientY - tip.offsetHeight - 10) + "px";
+      });
+
+      /* ---------- charts ---------- */
+      function hbars(el, entries, max = 10) {
+        if (!entries.length) { el.innerHTML = `<div class="empty">No data</div>`; return; }
+        const top = entries.slice(0, max);
+        const peak = top[0][1];
+        el.innerHTML = `<div class="hbars">${top.map(([k, v]) => `
+          <div class="hbar" data-tip="<b>${escapeHtml(k)}</b>: ${v}">
+            <span class="lbl" title="${escapeHtml(k)}">${escapeHtml(k)}</span>
+            <div class="track"><div class="fill" style="width:${(v / peak) * 100}%"></div></div>
+            <span class="val">${v}</span>
+          </div>`).join("")}</div>
+          ${entries.length > max ? `<div class="item-meta" style="margin-top:8px">+ ${entries.length - max} more (see table / CSV)</div>` : ""}`;
+      }
+
+      function perDay(el) {
+        let from = range.from ? startOfDay(range.from) : null;
+        let to = range.to ? new Date(range.to) : startOfDay(new Date());
+        if (!from) {
+          if (!rows.length) { el.innerHTML = `<div class="empty">No data</div>`; return; }
+          from = startOfDay(rows[rows.length - 1].created_at);
+          to = new Date(startOfDay(new Date()).getTime() + 86400000);
+        }
+        const days = [];
+        for (let d = new Date(from); d < to && days.length < 370; d.setDate(d.getDate() + 1)) days.push(dayKey(d));
+
+        const s = {}, df = {};
+        rows.forEach(r => { const k = dayKey(r.created_at); (r.kind === "sample" ? s : df)[k] = ((r.kind === "sample" ? s : df)[k] || 0) + 1; });
+        const peak = Math.max(1, ...days.map(d => (s[d] || 0) + (df[d] || 0)));
+        const ticks = [peak, Math.round(peak / 2)].filter((v, i, a) => v > 0 && a.indexOf(v) === i);
+        const every = Math.ceil(days.length / 12);
+
+        el.innerHTML = `
+          <div class="cols">
+            ${ticks.map(t => `<div class="gridline" style="bottom:${(t / peak) * 100}%"><span>${t}</span></div>`).join("")}
+            ${days.map(d => {
+              const a = s[d] || 0, b = df[d] || 0;
+              return `<div class="col" data-tip="<b>${d}</b><br>Samples: ${a}<br>Defects: ${b}">
+                ${a ? `<div class="seg" style="height:${(a / peak) * 100}%;background:var(--series-1)"></div>` : ""}
+                ${b ? `<div class="seg" style="height:${(b / peak) * 100}%;background:var(--series-2)"></div>` : ""}
+              </div>`;
+            }).join("")}
+          </div>
+          <div class="col-labels">${days.map((d, i) => `<span>${i % every === 0 ? d.slice(5) : ""}</span>`).join("")}</div>`;
+      }
+
+      function render() {
+        const n = s => rows.filter(r => r.status === s).length;
+        const samples = rows.filter(r => r.kind === "sample");
+        const defects = rows.filter(r => r.kind === "defect");
+        const reviewed = n("approved") + n("rejected");
+        document.getElementById("kpis").innerHTML = [
+          ["Total", rows.length], ["Samples", samples.length], ["Defects", defects.length],
+          ["Pending", n("pending")], ["Approved", n("approved")], ["Rejected", n("rejected")],
+          ["Approval rate", reviewed ? Math.round((n("approved") / reviewed) * 100) + "%" : "—"]
+        ].map(([k, v]) => `<div class="kpi"><small>${k}</small><span>${v}</span></div>`).join("");
+
+        perDay(document.getElementById("perDay"));
+        hbars(document.getElementById("byMachine"), countBy(rows, r => r.machine_no));
+        hbars(document.getElementById("byDefect"), countBy(defects, r => r.defect.trim()));
+        hbars(document.getElementById("byOption"), SAMPLE_OPTIONS.map(o => [o, samples.filter(r => r.sample_option === o).length]).filter(x => x[1]));
+        hbars(document.getElementById("bySupervisor"), countBy(rows, r => personName(r.creator)));
+
+        document.getElementById("rowCount").textContent = `(${rows.length})`;
+        document.getElementById("table").innerHTML = `
+          <thead><tr>${COLUMNS.map(c => `<th>${c[0]}</th>`).join("")}</tr></thead>
+          <tbody>${rows.length ? rows.map(r => `<tr>${COLUMNS.map(c => `<td>${escapeHtml(c[1](r))}</td>`).join("")}</tr>`).join("")
+            : `<tr><td colspan="${COLUMNS.length}" class="empty">No records for these filters</td></tr>`}</tbody>`;
+      }
+
+      const COLUMNS = [
+        ["ID", r => r.id],
+        ["Date", r => fmtDate(r.created_at)],
+        ["Type", r => r.kind],
+        ["Machine", r => r.machine_no],
+        ["Option", r => r.sample_option || ""],
+        ["Defect", r => r.defect || ""],
+        ["Comment", r => r.comment || ""],
+        ["Supervisor", r => personName(r.creator)],
+        ["Status", r => r.status],
+        ["Reviewed by", r => personName(r.reviewer)],
+        ["Reviewed at", r => fmtDate(r.reviewed_at)],
+        ["Review note", r => r.review_note || ""]
+      ];
+
+      const stamp = () => dayKey(new Date());
+
+      document.getElementById("exportData").onclick = () => {
+        if (!rows.length) return toast("Nothing to export for these filters", "error");
+        downloadCsv(`greige-records-${stamp()}.csv`, COLUMNS, rows);
+      };
+
+      document.getElementById("exportSummary").onclick = () => {
+        if (!rows.length) return toast("Nothing to export for these filters", "error");
+        const out = [];
+        const add = (section, list) => list.forEach(([k, v]) => out.push({ section, key: k, count: v }));
+        add("Total", [["All", rows.length]]);
+        add("Type", countBy(rows, r => r.kind));
+        add("Status", countBy(rows, r => r.status));
+        add("Sample option", countBy(rows.filter(r => r.kind === "sample"), r => r.sample_option));
+        add("Defect", countBy(rows.filter(r => r.kind === "defect"), r => r.defect.trim()));
+        add("Machine", countBy(rows, r => r.machine_no));
+        add("Supervisor", countBy(rows, r => personName(r.creator)));
+        add("Day", countBy(rows, r => dayKey(r.created_at)).sort((a, b) => a[0].localeCompare(b[0])));
+        downloadCsv(`greige-summary-${stamp()}.csv`, [["Section", r => r.section], ["Item", r => r.key], ["Count", r => r.count]], out);
+      };
+
+      ["range", "from", "to", "kind", "status"].forEach(id => document.getElementById(id).addEventListener("change", load));
+      document.getElementById("machine").addEventListener("change", load);
+
+      sb.channel("analytics-live")
+        .on("postgres_changes", { event: "*", schema: "public", table: "submissions" }, () => load())
+        .subscribe();
+
+      load();
+    })();
+  </script>
+</body>
+</html>

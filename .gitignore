@@ -1,0 +1,11 @@
+# Contains real user passwords – never upload
+supabase/full_setup.sql
+
+# Local tool settings
+.claude/
+
+# Editor / OS files
+.vscode/
+Thumbs.db
+desktop.ini
+.DS_Store

@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Greige Inspection System</title>
+  <link rel="preconnect" href="https://cdn.jsdelivr.net"><link rel="preconnect" href="https://envbdzsnwhtssvyfttgn.supabase.co" crossorigin>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body class="guard">
+  <header class="topbar" id="topbar"></header>
+
+  <main id="main">
+    <h1 class="page-title" id="pageTitle"></h1>
+    <p class="page-sub" id="pageSub"></p>
+
+    <div class="layout">
+      <!-- Step 1: machine -->
+      <section class="panel">
+        <div class="step"><span class="n">1</span> Select machine number</div>
+        <div id="picker"></div>
+      </section>
+
+      <!-- Step 2: details + submit -->
+      <div>
+        <form class="panel" id="form">
+          <div class="step"><span class="n">2</span> <span id="step2Title"></span></div>
+
+          <div id="sampleFields" hidden>
+            <label>Option</label>
+            <div class="options" id="options"></div>
+          </div>
+
+          <div id="defectFields" hidden>
+            <label for="defect">What is the defect?</label>
+            <input id="defect" type="text" placeholder="Describe the defect" maxlength="200">
+            <div class="chips" id="defectChips"></div>
+          </div>
+
+          <label for="comment" id="commentLabel">Comment</label>
+          <textarea id="comment" rows="4" maxlength="1000"></textarea>
+
+          <div class="summary-box" id="summary"></div>
+          <div class="error" id="formError"></div>
+          <button class="btn full" type="submit" id="submitBtn">Submit for approval</button>
+        </form>
+
+        <section class="panel">
+          <h3>My recent submissions</h3>
+          <div id="recent"><div class="loading">Loading...</div></div>
+        </section>
+      </div>
+    </div>
+  </main>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/dist/umd/supabase.min.js"></script>
+  <script src="config.js"></script>
+  <script src="app.js"></script>
+  <script>
+    const TYPES = {
+      samples: { kind: "sample", title: "Samples", sub: "Select the machine, choose Rejected, Roll 1/2 or One Roll, write a comment, then submit to the Team Leader.",
+                 step2: "Choose option & add comment", accent: "var(--sample)", soft: "var(--sample-soft)" },
+      defects: { kind: "defect", title: "Defects", sub: "Select the machine, write what the defect is, then submit to the Team Leader.",
+                 step2: "Describe the defect", accent: "var(--defect)", soft: "var(--defect-soft)" }
+    };
+
+    (async () => {
+      const cfg = TYPES[new URLSearchParams(location.search).get("type")];
+      if (!cfg) { location.replace("dashboard.html"); return; }
+      const me = await requireRole(["supervisor", "team_leader"]);
+      if (!me) return;
+
+      const root = document.getElementById("main");
+      root.style.setProperty("--accent", cfg.accent);
+      root.style.setProperty("--soft", cfg.soft);
+      document.title = cfg.title + " – Greige Inspection System";
+      document.getElementById("pageTitle").textContent = cfg.title;
+      document.getElementById("pageSub").textContent = cfg.sub;
+      document.getElementById("step2Title").textContent = cfg.step2;
+
+      const isSample = cfg.kind === "sample";
+      document.getElementById("sampleFields").hidden = !isSample;
+      document.getElementById("defectFields").hidden = isSample;
+      document.getElementById("commentLabel").textContent = isSample ? "Comment (required)" : "Comment (optional)";
+      document.getElementById("comment").placeholder = isSample ? "Write your comment..." : "Any extra details...";
+
+      let option = null;
+      const picker = renderMachinePicker(document.getElementById("picker"), updateSummary);
+
+      // Sample option buttons
+      const optEl = document.getElementById("options");
+      optEl.innerHTML = SAMPLE_OPTIONS.map(o => `<button type="button" class="opt" data-o="${o}">${o}</button>`).join("");
+      optEl.addEventListener("click", e => {
+        const b = e.target.closest(".opt"); if (!b) return;
+        option = b.dataset.o;
+        optEl.querySelectorAll(".opt").forEach(x => x.classList.toggle("selected", x === b));
+        updateSummary();
+      });
+
+      // Quick defect chips
+      const chips = document.getElementById("defectChips");
+      chips.innerHTML = COMMON_DEFECTS.map(d => `<button type="button" class="chip">${escapeHtml(d)}</button>`).join("");
+      chips.addEventListener("click", e => {
+        if (!e.target.classList.contains("chip")) return;
+        document.getElementById("defect").value = e.target.textContent;
+        updateSummary();
+      });
+      document.getElementById("defect").addEventListener("input", updateSummary);
+
+      function updateSummary() {
+        const m = picker ? picker.get() : null;
+        const what = isSample ? (option || "—") : (document.getElementById("defect").value.trim() || "—");
+        document.getElementById("summary").innerHTML =
+          `Machine: <strong>${m || "—"}</strong> &nbsp;·&nbsp; ${isSample ? "Option" : "Defect"}: <strong>${escapeHtml(what)}</strong>`;
+      }
+      updateSummary();
+
+      document.getElementById("form").addEventListener("submit", async e => {
+        e.preventDefault();
+        const err = document.getElementById("formError");
+        const machine = picker.get();
+        const comment = document.getElementById("comment").value.trim();
+        const defect = document.getElementById("defect").value.trim();
+
+        const problem = !machine ? "Please select a machine number."
+          : isSample && !option ? "Please choose Rejected, Roll 1/2 or One Roll."
+          : isSample && !comment ? "Please add a comment."
+          : !isSample && !defect ? "Please write what the defect is." : null;
+        if (problem) { err.textContent = problem; err.style.display = "block"; return; }
+        err.style.display = "none";
+
+        const btn = document.getElementById("submitBtn");
+        btn.disabled = true; btn.textContent = "Submitting...";
+        const row = { kind: cfg.kind, machine_no: machine, comment: comment || null };
+        if (isSample) row.sample_option = option; else row.defect = defect;
+
+        const { error } = await sb.from("submissions").insert(row);
+        btn.disabled = false; btn.textContent = "Submit for approval";
+        if (error) { err.textContent = error.message; err.style.display = "block"; return; }
+
+        toast(`${cfg.title.slice(0, -1)} for machine ${machine} sent for approval`);
+        e.target.reset();
+        option = null;
+        optEl.querySelectorAll(".opt").forEach(x => x.classList.remove("selected"));
+        picker.reset();
+        loadRecent();
+      });
+
+      async function loadRecent() {
+        const el = document.getElementById("recent");
+        try {
+          const rows = await fetchSubmissions({ kind: cfg.kind, mine: me.id, limit: 15 });
+          el.innerHTML = rows.length ? rows.map(r => `
+            <div class="item ${r.kind}">
+              <div class="item-head">
+                <div>
+                  <div class="item-title">Machine ${escapeHtml(r.machine_no)} · ${escapeHtml(r.sample_option || r.defect)}</div>
+                  <div class="item-meta">${fmtDate(r.created_at)}${r.reviewer ? " · reviewed by " + escapeHtml(personName(r.reviewer)) : ""}</div>
+                </div>
+                ${statusBadge(r.status)}
+              </div>
+              ${r.comment ? `<div class="item-body">${escapeHtml(r.comment)}</div>` : ""}
+              ${r.review_note ? `<div class="item-meta">Team leader note: ${escapeHtml(r.review_note)}</div>` : ""}
+            </div>`).join("") : `<div class="empty">Nothing submitted yet.</div>`;
+        } catch (ex) {
+          el.innerHTML = `<div class="empty">Could not load: ${escapeHtml(ex.message)}</div>`;
+        }
+      }
+      loadRecent();
+    })();
+  </script>
+</body>
+</html>

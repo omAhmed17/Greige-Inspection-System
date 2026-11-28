@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Approvals – Greige Inspection System</title>
+  <link rel="preconnect" href="https://cdn.jsdelivr.net"><link rel="preconnect" href="https://envbdzsnwhtssvyfttgn.supabase.co" crossorigin>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body class="guard">
+  <header class="topbar" id="topbar"></header>
+
+  <main>
+    <h1 class="page-title">Approvals</h1>
+    <p class="page-sub">Samples and defects sent by supervisors. New submissions appear here automatically.</p>
+
+    <div class="tabs" id="statusTabs"></div>
+
+    <div class="filters">
+      <div>
+        <label for="kind">Type</label>
+        <select id="kind">
+          <option value="">Samples & Defects</option>
+          <option value="sample">Samples</option>
+          <option value="defect">Defects</option>
+        </select>
+      </div>
+      <div class="grow">
+        <label for="search">Search</label>
+        <input id="search" type="text" placeholder="Machine, option, defect, supervisor...">
+      </div>
+    </div>
+
+    <div id="list"><div class="loading">Loading...</div></div>
+  </main>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/dist/umd/supabase.min.js"></script>
+  <script src="config.js"></script>
+  <script src="app.js"></script>
+  <script>
+    (async () => {
+      const me = await requireRole(["team_leader"]);
+      if (!me) return;
+
+      const STATUSES = [["pending", "Pending"], ["approved", "Approved"], ["rejected", "Rejected"], ["", "All"]];
+      let status = "pending";
+      let rows = [];
+
+      async function load() {
+        try {
+          rows = await fetchSubmissions({ limit: 1000 });
+          render();
+        } catch (ex) {
+          document.getElementById("list").innerHTML = `<div class="empty">Could not load: ${escapeHtml(ex.message)}</div>`;
+        }
+      }
+
+      function render() {
+        const kind = document.getElementById("kind").value;
+        const q = document.getElementById("search").value.trim().toLowerCase();
+        const byKind = rows.filter(r => !kind || r.kind === kind);
+
+        document.getElementById("statusTabs").innerHTML = STATUSES.map(([v, t]) => {
+          const n = byKind.filter(r => !v || r.status === v).length;
+          return `<button class="tab ${v === status ? "active" : ""}" data-s="${v}">${t}<span class="count">${n}</span></button>`;
+        }).join("");
+
+        const shown = byKind
+          .filter(r => !status || r.status === status)
+          .filter(r => !q || [r.machine_no, r.sample_option, r.defect, r.comment, personName(r.creator)]
+            .join(" ").toLowerCase().includes(q));
+
+        document.getElementById("list").innerHTML = shown.length ? shown.map(r => `
+          <div class="item ${r.kind}">
+            <div class="item-head">
+              <div>
+                <div class="item-title"><span class="kind-tag ${r.kind}">${r.kind}</span>
+                  Machine ${escapeHtml(r.machine_no)} · ${escapeHtml(r.sample_option || r.defect)}</div>
+                <div class="item-meta">By ${escapeHtml(personName(r.creator))} · ${fmtDate(r.created_at)}
+                  ${r.reviewer ? ` · ${r.status} by ${escapeHtml(personName(r.reviewer))} ${fmtDate(r.reviewed_at)}` : ""}</div>
+              </div>
+              ${statusBadge(r.status)}
+            </div>
+            ${r.comment ? `<div class="item-body">${escapeHtml(r.comment)}</div>` : ""}
+            ${r.review_note ? `<div class="item-meta">Note: ${escapeHtml(r.review_note)}</div>` : ""}
+            <div class="item-actions">
+              ${r.status === "pending" ? `
+                <input type="text" placeholder="Note (optional)" data-note="${r.id}" maxlength="300">
+                <button class="btn approve small" data-act="approved" data-id="${r.id}">&#10003; Approve</button>
+                <button class="btn reject small" data-act="rejected" data-id="${r.id}">&#10007; Reject</button>`
+              : `<button class="btn ghost small" data-act="pending" data-id="${r.id}">Move back to pending</button>`}
+            </div>
+          </div>`).join("")
+          : `<div class="empty">No ${status || ""} submissions.</div>`;
+      }
+
+      document.getElementById("statusTabs").addEventListener("click", e => {
+        const t = e.target.closest(".tab"); if (!t) return;
+        status = t.dataset.s; render();
+      });
+      document.getElementById("kind").addEventListener("change", render);
+      document.getElementById("search").addEventListener("input", render);
+
+      document.getElementById("list").addEventListener("click", async e => {
+        const b = e.target.closest("button[data-act]"); if (!b) return;
+        const id = Number(b.dataset.id);
+        const noteEl = document.querySelector(`[data-note="${id}"]`);
+        const update = { status: b.dataset.act };
+        if (noteEl) update.review_note = noteEl.value.trim() || null;
+        b.disabled = true;
+        const { error } = await sb.from("submissions").update(update).eq("id", id);
+        if (error) { toast(error.message, "error"); b.disabled = false; return; }
+        toast(b.dataset.act === "pending" ? "Moved back to pending" : `Submission ${b.dataset.act}`);
+        load();
+      });
+
+      // Live: reload when a supervisor submits or another leader reviews
+      sb.channel("submissions-live")
+        .on("postgres_changes", { event: "*", schema: "public", table: "submissions" }, () => load())
+        .subscribe();
+
+      load();
+    })();
+  </script>
+</body>
+</html>

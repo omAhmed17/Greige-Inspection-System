@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Home – Greige Inspection System</title>
+  <link rel="preconnect" href="https://cdn.jsdelivr.net"><link rel="preconnect" href="https://envbdzsnwhtssvyfttgn.supabase.co" crossorigin>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body class="guard">
+  <header class="topbar" id="topbar"></header>
+
+  <main>
+    <h1 class="page-title" id="hello">Home</h1>
+    <p class="page-sub" id="sub"></p>
+    <div class="cards" id="cards"><div class="loading">Loading...</div></div>
+  </main>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/dist/umd/supabase.min.js"></script>
+  <script src="config.js"></script>
+  <script src="app.js"></script>
+  <script>
+    (async () => {
+      const me = await requireRole();
+      if (!me) return;
+      document.getElementById("hello").textContent = `Welcome, ${me.full_name || me.username}`;
+
+      const count = async (filter) => {
+        let q = sb.from("submissions").select("id", { count: "exact", head: true });
+        Object.entries(filter).forEach(([k, v]) => (q = q.eq(k, v)));
+        const { count } = await q;
+        return count ?? 0;
+      };
+
+      const cards = document.getElementById("cards");
+
+      if (me.role === "supervisor") {
+        document.getElementById("sub").textContent = "Choose what you want to submit. Your submissions go to the Team Leader for approval.";
+        const [sPending, sTotal, dPending, dTotal] = await Promise.all([
+          count({ kind: "sample", status: "pending", created_by: me.id }), count({ kind: "sample", created_by: me.id }),
+          count({ kind: "defect", status: "pending", created_by: me.id }), count({ kind: "defect", created_by: me.id })
+        ]);
+        cards.innerHTML = `
+          <a class="module-card samples" href="entry.html?type=samples">
+            <div class="icon">&#9879;</div>
+            <h2>Samples</h2>
+            <p>Select a machine, choose Rejected, Roll 1/2 or one Roll, and add a comment.</p>
+            <div class="numbers">
+              <div><span>${sPending}</span><small>Waiting approval</small></div>
+              <div><span>${sTotal}</span><small>My total</small></div>
+            </div>
+            <div class="open">Open Samples &rarr;</div>
+          </a>
+          <a class="module-card defects" href="entry.html?type=defects">
+            <div class="icon">&#9888;</div>
+            <h2>Defects</h2>
+            <p>Select a machine and describe the defect you found.</p>
+            <div class="numbers">
+              <div><span>${dPending}</span><small>Waiting approval</small></div>
+              <div><span>${dTotal}</span><small>My total</small></div>
+            </div>
+            <div class="open">Open Defects &rarr;</div>
+          </a>`;
+      } else {
+        document.getElementById("sub").textContent = "Review what supervisors submitted and follow the numbers.";
+        const [pending, sPending, dPending, approved] = await Promise.all([
+          count({ status: "pending" }), count({ kind: "sample", status: "pending" }),
+          count({ kind: "defect", status: "pending" }), count({ status: "approved" })
+        ]);
+        cards.innerHTML = `
+          <a class="module-card approvals" href="approvals.html">
+            <div class="icon">&#9203;</div>
+            <h2>Approvals</h2>
+            <p>Approve or reject samples and defects sent by supervisors.</p>
+            <div class="numbers">
+              <div><span>${pending}</span><small>Pending</small></div>
+              <div><span>${sPending}</span><small>Samples</small></div>
+              <div><span>${dPending}</span><small>Defects</small></div>
+            </div>
+            <div class="open">Open Approvals &rarr;</div>
+          </a>
+          <a class="module-card analytics" href="analytics.html">
+            <div class="icon">&#128202;</div>
+            <h2>Analytics</h2>
+            <p>Charts by day, machine, option and defect — export to CSV.</p>
+            <div class="numbers">
+              <div><span>${approved}</span><small>Approved</small></div>
+            </div>
+            <div class="open">Open Analytics &rarr;</div>
+          </a>`;
+      }
+    })();
+  </script>
+</body>
+</html>

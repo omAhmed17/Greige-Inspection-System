@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Login – Greige Inspection System</title>
+  <link rel="preconnect" href="https://cdn.jsdelivr.net"><link rel="preconnect" href="https://envbdzsnwhtssvyfttgn.supabase.co" crossorigin>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="login-wrap">
+    <form class="login-box" id="loginForm" autocomplete="off">
+      <h1>Greige Inspection System</h1>
+      <p class="sub">Sign in as Supervisor or Team Leader</p>
+
+      <div class="error" id="error"></div>
+
+      <label for="username">Username</label>
+      <input id="username" type="text" placeholder="Enter username" required autofocus>
+
+      <label for="password">Password</label>
+      <input id="password" type="password" placeholder="Enter password" required>
+
+      <button class="btn full" type="submit" id="loginBtn">Login</button>
+    </form>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/dist/umd/supabase.min.js"></script>
+  <script src="config.js"></script>
+  <script src="app.js"></script>
+  <script>
+    (async () => {
+      const { data: { session } } = await sb.auth.getSession();
+      if (session) window.location.replace("dashboard.html");
+    })();
+
+    document.getElementById("loginForm").addEventListener("submit", async e => {
+      e.preventDefault();
+      const btn = document.getElementById("loginBtn");
+      const err = document.getElementById("error");
+      err.style.display = "none";
+      btn.disabled = true;
+      btn.textContent = "Signing in...";
+      try {
+        await signIn(document.getElementById("username").value, document.getElementById("password").value);
+        window.location.href = "dashboard.html";
+      } catch (ex) {
+        err.textContent = ex.message === "Invalid login credentials" ? "Wrong username or password." : ex.message;
+        err.style.display = "block";
+        btn.disabled = false;
+        btn.textContent = "Login";
+      }
+    });
+  </script>
+</body>
+</html>
