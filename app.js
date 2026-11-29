@@ -278,6 +278,25 @@ function downloadCsv(filename, columns, rows) {
 const SUBMISSION_SELECT = "*, creator:profiles!submissions_created_by_fkey(username, full_name), reviewer:profiles!submissions_reviewed_by_fkey(username, full_name)";
 
 async function fetchSubmissions(filters = {}) {
+  const rows = await fetchSubmissionRows(filters);
+  await addSentTo(rows);
+  return rows;
+}
+
+// Names of the team leaders each submission was sent to -> r.sentTo ("Knitting Production, Knitting Engineering")
+let leaderNames = null;
+async function addSentTo(rows) {
+  if (!leaderNames) {
+    const { data } = await sb.from("profiles").select("id, username, full_name, job_description");
+    leaderNames = Object.fromEntries((data || []).map(p => [p.id, p.job_description || personName(p)]));
+  }
+  rows.forEach(r => {
+    const ids = r.recipients && r.recipients.length ? r.recipients : (r.assigned_to ? [r.assigned_to] : []);
+    r.sentTo = ids.map(id => leaderNames[id] || "?").join(", ");
+  });
+}
+
+async function fetchSubmissionRows(filters) {
   try {
     return await querySubmissions(filters, SUBMISSION_SELECT + ", assignee:profiles!submissions_assigned_to_fkey(username, full_name, job_description)");
   } catch (e) {
@@ -307,6 +326,10 @@ const personName = p => (p ? p.full_name || p.username : "");
 
 // "Roll 1/2 · 21-HOLE" for a sample with a defect type, otherwise just one of them
 const submissionLabel = r => [r.sample_option, r.defect].filter(Boolean).join(" · ");
+
+// Several defects are saved as "21-HOLE, 22-DROP STITCH"
+const DEFECT_SEPARATOR = ", ";
+const splitDefects = text => (text || "").split(",").map(x => x.trim()).filter(Boolean);
 
 // Team leaders a supervisor can send a sample/defect to
 const RECIPIENT_JOBS = ["Knitting Production", "Knitting Engineering"];

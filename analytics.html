@@ -216,7 +216,7 @@
 
         perDay(document.getElementById("perDay"));
         hbars(document.getElementById("byMachine"), countBy(rows, r => r.machine_no));
-        hbars(document.getElementById("byDefect"), countBy(defects, r => r.defect.trim()));
+        hbars(document.getElementById("byDefect"), countBy(defects.flatMap(r => splitDefects(r.defect).map(d => ({ d }))), x => x.d));
         hbars(document.getElementById("byOption"), SAMPLE_OPTIONS.map(o => [o, samples.filter(r => r.sample_option === o).length]).filter(x => x[1]));
         hbars(document.getElementById("bySupervisor"), countBy(rows, r => personName(r.creator)));
 
@@ -257,7 +257,7 @@
         add("Type", countBy(rows, r => r.kind));
         add("Status", countBy(rows, r => r.status));
         add("Sample option", countBy(rows.filter(r => r.kind === "sample"), r => r.sample_option));
-        add("Defect", countBy(rows.filter(r => r.defect && r.defect.trim()), r => r.defect.trim()));
+        add("Defect", countBy(rows.flatMap(r => splitDefects(r.defect).map(d => ({ d }))), x => x.d));
         add("Machine", countBy(rows, r => r.machine_no));
         add("Supervisor", countBy(rows, r => personName(r.creator)));
         add("Day", countBy(rows, r => dayKey(r.created_at)).sort((a, b) => a[0].localeCompare(b[0])));

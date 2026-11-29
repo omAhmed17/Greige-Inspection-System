@@ -68,7 +68,7 @@
 
         const shown = byKind
           .filter(r => !status || r.status === status)
-          .filter(r => !q || [r.machine_no, r.sample_option, r.defect, r.comment, personName(r.creator), r.assignee?.job_description]
+          .filter(r => !q || [r.machine_no, r.sample_option, r.defect, r.comment, personName(r.creator), r.sentTo]
             .join(" ").toLowerCase().includes(q));
 
         document.getElementById("list").innerHTML = shown.length ? shown.map(r => `
@@ -77,7 +77,7 @@
               <div>
                 <div class="item-title"><span class="kind-tag ${r.kind}">${r.kind}</span>
                   Machine ${escapeHtml(r.machine_no)} · ${escapeHtml(submissionLabel(r))}</div>
-                <div class="item-meta">By ${escapeHtml(personName(r.creator))}${r.assignee ? ` → ${escapeHtml(r.assignee.job_description || personName(r.assignee))}` : ""} · ${fmtDate(r.created_at)}
+                <div class="item-meta">By ${escapeHtml(personName(r.creator))}${r.sentTo ? ` → ${escapeHtml(r.sentTo)}` : ""} · ${fmtDate(r.created_at)}
                   ${r.reviewer ? ` · ${r.status} by ${escapeHtml(personName(r.reviewer))} ${fmtDate(r.reviewed_at)}` : ""}</div>
               </div>
               ${statusBadge(r.status)}

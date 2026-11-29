@@ -254,6 +254,7 @@ main { max-width: 1200px; margin: 0 auto; padding: 28px 24px 60px; }
   cursor: pointer;
 }
 .chip:hover { border-color: var(--accent); color: var(--accent); }
+.chip.selected { background: var(--accent, var(--primary)); border-color: var(--accent, var(--primary)); color: #fff; }
 
 .summary-box {
   background: var(--bg);

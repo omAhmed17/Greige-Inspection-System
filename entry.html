@@ -32,12 +32,12 @@
           </div>
 
           <div id="defectFields" hidden>
-            <label for="defect" id="defectLabel">What is the defect?</label>
+            <label for="defect" id="defectLabel">What is the defect? <span class="hint">(tap one or more)</span></label>
             <input id="defect" type="text" placeholder="Describe the defect" maxlength="200">
             <div class="chips" id="defectChips"></div>
           </div>
 
-          <label>Send to</label>
+          <label>Send to <span class="hint">(one or both)</span></label>
           <div class="options" id="recipients"><span class="item-meta">Loading...</span></div>
 
           <label for="comment" id="commentLabel">Comment</label>
@@ -86,17 +86,16 @@
       document.getElementById("sampleFields").hidden = !isSample;
       document.getElementById("defectFields").hidden = false; // samples can also have a defect type
       if (isSample) {
-        document.getElementById("defectLabel").textContent = "Defect type (optional)";
+        document.getElementById("defectLabel").innerHTML = `Defect types <span class="hint">(optional, tap one or more)</span>`;
         document.getElementById("defect").placeholder = "Pick a defect type or leave empty";
       }
       document.getElementById("commentLabel").textContent = isSample ? "Comment (required)" : "Comment (optional)";
       document.getElementById("comment").placeholder = isSample ? "Write your comment..." : "Any extra details...";
 
       let option = null;
-      let recipient = null;
-      let recipientName = "";
+      let recipients = [];      // [{ id, name }] – one or both team leaders
 
-      // Who it goes to: Knitting Production or Knitting Engineering
+      // Who it goes to: Knitting Production and/or Knitting Engineering (at least one)
       const recEl = document.getElementById("recipients");
       fetchRecipients().then(recs => {
         recEl.innerHTML = recs.length
@@ -107,8 +106,8 @@
       });
       recEl.addEventListener("click", e => {
         const b = e.target.closest(".opt"); if (!b) return;
-        recipient = b.dataset.r; recipientName = b.textContent;
-        recEl.querySelectorAll(".opt").forEach(x => x.classList.toggle("selected", x === b));
+        b.classList.toggle("selected");
+        recipients = [...recEl.querySelectorAll(".opt.selected")].map(x => ({ id: x.dataset.r, name: x.textContent }));
         updateSummary();
       });
       const picker = renderMachinePicker(document.getElementById("picker"), updateSummary);
@@ -123,15 +122,24 @@
         updateSummary();
       });
 
-      // Quick defect chips
+      // Defect chips – tap to add, tap again to remove (several allowed).
+      // The text box shows them all ("21-HOLE, 22-DROP STITCH") and can also be typed in.
       const chips = document.getElementById("defectChips");
+      const defectInput = document.getElementById("defect");
       chips.innerHTML = COMMON_DEFECTS.map(d => `<button type="button" class="chip">${escapeHtml(d)}</button>`).join("");
+      const syncChips = () => {
+        const chosen = splitDefects(defectInput.value);
+        chips.querySelectorAll(".chip").forEach(c => c.classList.toggle("selected", chosen.includes(c.textContent)));
+      };
       chips.addEventListener("click", e => {
         if (!e.target.classList.contains("chip")) return;
-        document.getElementById("defect").value = e.target.textContent;
+        const d = e.target.textContent;
+        const chosen = splitDefects(defectInput.value);
+        defectInput.value = (chosen.includes(d) ? chosen.filter(x => x !== d) : [...chosen, d]).join(DEFECT_SEPARATOR);
+        syncChips();
         updateSummary();
       });
-      document.getElementById("defect").addEventListener("input", updateSummary);
+      defectInput.addEventListener("input", () => { syncChips(); updateSummary(); });
 
       function updateSummary() {
         const m = picker ? picker.get() : null;
@@ -140,7 +148,7 @@
           `Machine: <strong>${m || "—"}</strong>` +
           (isSample ? ` &nbsp;·&nbsp; Option: <strong>${escapeHtml(option || "—")}</strong>` : "") +
           (isSample && !d ? "" : ` &nbsp;·&nbsp; Defect: <strong>${escapeHtml(d || "—")}</strong>`) +
-          ` &nbsp;·&nbsp; To: <strong>${escapeHtml(recipientName || "—")}</strong>`;
+          ` &nbsp;·&nbsp; To: <strong>${escapeHtml(recipients.map(r => r.name).join(" + ") || "—")}</strong>`;
       }
       updateSummary();
 
@@ -149,32 +157,39 @@
         const err = document.getElementById("formError");
         const machine = picker.get();
         const comment = document.getElementById("comment").value.trim();
-        const defect = document.getElementById("defect").value.trim();
+        const defect = splitDefects(document.getElementById("defect").value).join(DEFECT_SEPARATOR);
 
         const problem = !machine ? "Please select a machine number."
           : isSample && !option ? "Please choose Rejected, Roll 1/2 or One Roll."
           : isSample && !comment ? "Please add a comment."
           : !isSample && !defect ? "Please write what the defect is."
-          : !recipient ? "Please choose Knitting Production or Knitting Engineering." : null;
+          : !recipients.length ? "Choose who it goes to: Knitting Production, Knitting Engineering or both." : null;
         if (problem) { err.textContent = problem; err.style.display = "block"; return; }
         err.style.display = "none";
 
         const btn = document.getElementById("submitBtn");
         btn.disabled = true; btn.textContent = "Submitting...";
-        const row = { kind: cfg.kind, machine_no: machine, comment: comment || null, assigned_to: recipient };
+        const row = { kind: cfg.kind, machine_no: machine, comment: comment || null,
+                      assigned_to: recipients[0].id, recipients: recipients.map(r => r.id) };
         if (isSample) row.sample_option = option;
         if (defect) row.defect = defect;
 
         const { error } = await sb.from("submissions").insert(row);
         btn.disabled = false; btn.textContent = "Submit for approval";
-        if (error) { err.textContent = error.message; err.style.display = "block"; return; }
+        if (error) {
+          err.textContent = error.code === "PGRST204"
+            ? "The database needs an update: run supabase/multi_recipients.sql in Supabase."
+            : error.message;
+          err.style.display = "block"; return;
+        }
 
         toast(`${cfg.title.slice(0, -1)} for machine ${machine} sent for approval`);
         e.target.reset();
         option = null;
         optEl.querySelectorAll(".opt").forEach(x => x.classList.remove("selected"));
-        recipient = null; recipientName = "";
+        recipients = [];
         recEl.querySelectorAll(".opt").forEach(x => x.classList.remove("selected"));
+        syncChips();
         picker.reset();
         loadRecent();
       });
@@ -199,7 +214,7 @@
               <div class="item-head">
                 <div>
                   <div class="item-title">Machine ${escapeHtml(r.machine_no)} · ${escapeHtml(submissionLabel(r))}</div>
-                  <div class="item-meta">${fmtDate(r.created_at)}${r.assignee ? " · to " + escapeHtml(r.assignee.job_description || personName(r.assignee)) : ""}${r.reviewer ? " · reviewed by " + escapeHtml(personName(r.reviewer)) : ""}</div>
+                  <div class="item-meta">${fmtDate(r.created_at)}${r.sentTo ? " · to " + escapeHtml(r.sentTo) : ""}${r.reviewer ? " · reviewed by " + escapeHtml(personName(r.reviewer)) : ""}</div>
                 </div>
                 ${statusBadge(r.status)}
               </div>
