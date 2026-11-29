@@ -4,7 +4,7 @@
 // the page is back (wake-up, tab focus, internet back, or the 30 s check).
 
 (function () {
-  const SEEN_KEY = "gis_alerts_seen_at";  // newest submission time the leader has acknowledged
+  let SEEN_KEY = "gis_alerts_seen_at";    // newest submission time the leader has acknowledged (per user)
   const CHECK_EVERY_MS = 30000;
   const ALARM_REPEAT_MS = 2500;
   const ALARM_MAX_MS = 60000;
@@ -166,7 +166,8 @@
   }
 
   /* ---------- start ---------- */
-  window.startLeaderAlerts = function () {
+  window.startLeaderAlerts = function (profile) {
+    if (profile && profile.id) SEEN_KEY = "gis_alerts_seen_at_" + profile.id;
     setupEnableButton();
     check();
 
