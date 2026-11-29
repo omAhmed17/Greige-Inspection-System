@@ -19,9 +19,9 @@ Plain HTML / CSS / JS app with Supabase as the database and login.
 Supabase → **SQL Editor** → New query → paste all of `supabase/schema.sql` → **Run**.
 
 ### 2. Create the users
-**Quick way:** open `supabase/create_users.sql`, replace the two password placeholders,
-paste it into the SQL Editor and **Run**. It creates `supervisor159` (supervisor) and
-`leader357` (team leader). Put the placeholders back afterwards. Don't save real passwords in the file.
+**Quick way:** open `supabase/setup_all.sql`, replace the password placeholders,
+paste it into the SQL Editor and **Run**. It creates `inspection` (supervisor), `production` and `engineering`
+(team leaders) and `mohamed` (director, can delete). Put the placeholders back afterwards. Don't save real passwords in the file.
 
 **Manual way:** Supabase → **Authentication → Users → Add user → Create new user**
 

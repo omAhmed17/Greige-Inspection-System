@@ -9,3 +9,9 @@ supabase/full_setup.sql
 Thumbs.db
 desktop.ini
 .DS_Store
+
+# Contains the real password for the mohamed login
+supabase/add_mohamed.sql
+
+# Contains the real password for the engineering login
+supabase/users_jobs.sql

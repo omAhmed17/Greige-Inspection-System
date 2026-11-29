@@ -2,48 +2,66 @@
 
 const sb = window.supabase.createClient(APP_CONFIG.SUPABASE_URL, APP_CONFIG.SUPABASE_KEY);
 
-/* ---------------- Machines (layout copied from the floor map) ---------------- */
-// Each inner array is one row of the map, null = empty cell.
-const MACHINE_LAYOUT = {
-  main: [
-    [1145, 1146, 1147, 1148, 1149, 1086, 1085, 1084, 1083, 1082, 2135, 2061],
-    [1009, 1018, 1027, 1036, 1045, 1054, 1125, 2063, 2072, 2081, 2134, 2144],
-    [1008, 1017, 1026, 1035, 1044, 1053, 1124, 2062, 2071, 2080, 1133, 2143],
-    [1007, 1016, 1025, 1034, 1043, 1052, 1123, 2150, 2070, 2079, 1132, 2151],
-    [1006, 1015, 1024, 1033, 1042, 1051, 1122, 2060, 2069, 1078, 1131, 2152],
-    [1005, 1014, 1023, 1032, 1041, 1050, 1121, 1059, 2068, 1077, 1130, 2153],
-    [1004, 1013, 1022, 1031, 1040, 1049, 1120, 1058, 1067, 1076, 1129, 2154],
-    [1139, 1140, 1141, 1142, 1138, 1157, 1158, 1159, 1160, null, null, 2155],
-    [1003, 1012, 1021, 1030, 1039, 1048, 1119, 1057, 1066, 1075, 1128, 2156],
-    [1002, 1011, 1020, 1029, 1038, 1047, 1118, 1056, 1065, 1074, 1127, 1137],
-    [1001, 1010, 1019, 1028, 1037, 1046, 1117, 1055, 1064, 1073, 1126, 1136]
-  ],
-  extra: [
-    [null, null, 2096, 2099],
-    [2091, 2093, 2095, 2098],
-    [2090, 2092, 2094, 2097],
-    [null, null, 2087, null],
-    [null, null, 2108, null],
-    [null, null, 2107, 2116],
-    [null, null, 2106, 2115],
-    [null, null, 2105, 2114],
-    [null, null, 2104, 2113],
-    [null, null, 2103, 2112],
-    [null, null, 2102, 2111],
-    [null, null, 2101, 2110],
-    [null, null, 2100, 2109],
-    [null, null, 2089, 2088]
-  ]
-};
+/* ---------------- Machines (sorted, 10 per row) ---------------- */
+const MACHINE_ROWS = [
+  [1001, 1002, 1003, 1004, 1005, 1006, 1007, 1008, 1009, 1010],
+  [1011, 1012, 1013, 1014, 1015, 1016, 1017, 1018, 1019, 1020],
+  [1021, 1022, 1023, 1024, 1025, 1026, 1027, 1028, 1029, 1030],
+  [1031, 1032, 1033, 1034, 1035, 1036, 1037, 1038, 1039, 1040],
+  [1041, 1042, 1043, 1044, 1045, 1046, 1047, 1048, 1049, 1050],
+  [1051, 1052, 1053, 1054, 1055, 1056, 1057, 1058, 1059, 1064],
+  [1065, 1066, 1067, 1073, 1074, 1075, 1076, 1077, 1078, 1082],
+  [1083, 1084, 1085, 1086, 1117, 1118, 1119, 1120, 1121, 1122],
+  [1123, 1124, 1125, 1126, 1127, 1128, 1129, 1130, 1131, 1132],
+  [1133, 1136, 1137, 1138, 1139, 1140, 1141, 1142, 1145, 1146],
+  [1147, 1148, 1149, 1157, 1158, 1159, 1160, 2060, 2061, 2062],
+  [2063, 2068, 2069, 2070, 2071, 2072, 2079, 2080, 2081, 2087],
+  [2088, 2089, 2090, 2091, 2092, 2093, 2094, 2095, 2096, 2097],
+  [2098, 2099, 2100, 2101, 2102, 2103, 2104, 2105, 2106, 2107],
+  [2108, 2109, 2110, 2111, 2112, 2113, 2114, 2115, 2116, 2134],
+  [2135, 2143, 2144, 2150, 2151, 2152, 2153, 2154, 2155, 2156]
+];
 
-const ALL_MACHINES = [...MACHINE_LAYOUT.main, ...MACHINE_LAYOUT.extra]
+const ALL_MACHINES = MACHINE_ROWS
   .flat().filter(Boolean).map(String);
 
 const SAMPLE_OPTIONS = ["Rejected", "Roll 1/2", "One Roll"];
 
 const COMMON_DEFECTS = [
-  "Yarn break", "Hole", "Oil stain", "Needle line", "Missing yarn",
-  "Barre", "Dirty spot", "Wrong count", "Drop stitch", "Tension problem"
+  "1-SLUBS",
+  "2-CONTAMINATION",
+  "3-BARRE",
+  "4-THICK AND THIN",
+  "5-DOUBLE YARN",
+  "20-KNOTS",
+  "21-HOLE",
+  "22-DROP STITCH",
+  "23-PRESS OFF",
+  "24-MIXING YARN LOT",
+  "25-BROKEN NEEDLE",
+  "26-BEND NEEDLE",
+  "27-SINKER LINE",
+  "28-HORIZONTAL LINE",
+  "29-MISSING YARN",
+  "30-POLYESTER JUMP",
+  "31-MISSING LYCRA",
+  "32-LYCRA JUMP",
+  "33-TWO PART",
+  "34-HAIRNESS YARN",
+  "35-PIN HOLES",
+  "36-NEEDLE LATCH",
+  "37-YARN TENSION",
+  "38-CENTER LINE",
+  "39-CREASES",
+  "40-OIL SPOTS",
+  "41-VERTICAL OIL LINES",
+  "42-HORIZONTAL OIL LINES",
+  "43-LOOP JUMPING",
+  "61-WRONG STITCH LENGTH",
+  "62-MACHINE SETTING",
+  "63-HAIRNESS NEEDLE",
+  "64-WRONG SPECIFICATION",
+  "70-VERTICAL LINES"
 ];
 
 /* ---------------- Auth & roles ---------------- */
@@ -146,7 +164,7 @@ function renderTopbar(profile) {
         <button class="btn ghost small" id="enableAlertsBtn" hidden>&#128276; Enable alerts</button>
         <a class="bell" id="bellBtn" href="approvals.html" title="Pending approvals">&#128276;<span class="bell-count">0</span></a>` : ""}
       <span><strong>${escapeHtml(profile.full_name || profile.username)}</strong>
-        <span class="role-tag">${ROLE_LABEL[profile.role]}</span></span>
+        <span class="role-tag">${escapeHtml(profile.job_description || ROLE_LABEL[profile.role])}</span></span>
       <button class="btn ghost small" id="logoutBtn">Logout</button>
     </div>`;
   document.getElementById("logoutBtn").onclick = signOut;
@@ -167,7 +185,7 @@ function renderMachinePicker(el, onSelect) {
       <datalist id="machineList">${ALL_MACHINES.map(m => `<option value="${m}">`).join("")}</datalist>
       <div class="picked">Selected: <strong id="pickedLabel">none</strong></div>
     </div>
-    <div class="maps">${grid(MACHINE_LAYOUT.main)}${grid(MACHINE_LAYOUT.extra)}</div>`;
+    <div class="maps">${grid(MACHINE_ROWS)}</div>`;
 
   const select = m => {
     selected = m;
@@ -232,9 +250,22 @@ function downloadCsv(filename, columns, rows) {
 }
 
 // Loads submissions joined with the names of who created / reviewed them.
+const SUBMISSION_SELECT = "*, creator:profiles!submissions_created_by_fkey(username, full_name), reviewer:profiles!submissions_reviewed_by_fkey(username, full_name)";
+
 async function fetchSubmissions(filters = {}) {
+  try {
+    return await querySubmissions(filters, SUBMISSION_SELECT + ", assignee:profiles!submissions_assigned_to_fkey(username, full_name, job_description)");
+  } catch (e) {
+    // assign_to.sql not run yet (no "sent to" column) – still show the data
+    if (e.code !== "PGRST200") throw e;
+    console.warn("Run supabase/assign_to.sql to enable 'Send to'.");
+    return querySubmissions(filters, SUBMISSION_SELECT);
+  }
+}
+
+async function querySubmissions(filters, select) {
   let q = sb.from("submissions")
-    .select("*, creator:profiles!submissions_created_by_fkey(username, full_name), reviewer:profiles!submissions_reviewed_by_fkey(username, full_name)")
+    .select(select)
     .order("created_at", { ascending: false });
   if (filters.kind) q = q.eq("kind", filters.kind);
   if (filters.status) q = q.eq("status", filters.status);
@@ -248,3 +279,13 @@ async function fetchSubmissions(filters = {}) {
 }
 
 const personName = p => (p ? p.full_name || p.username : "");
+
+// Team leaders a supervisor can send a sample/defect to
+const RECIPIENT_JOBS = ["Knitting Production", "Knitting Engineering"];
+async function fetchRecipients() {
+  const { data, error } = await sb.from("profiles")
+    .select("id, username, full_name, job_description")
+    .eq("role", "team_leader").in("job_description", RECIPIENT_JOBS);
+  if (error) throw error;
+  return data.sort((a, b) => RECIPIENT_JOBS.indexOf(a.job_description) - RECIPIENT_JOBS.indexOf(b.job_description));
+}

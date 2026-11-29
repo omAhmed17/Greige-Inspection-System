@@ -13,6 +13,7 @@ create table if not exists public.profiles (
              check (role in ('supervisor', 'team_leader')),
   created_at timestamptz not null default now()
 );
+alter table public.profiles add column if not exists job_description text;
 
 -- Helper: role of the signed-in user (used by the security rules below)
 create or replace function public.my_role()
@@ -75,6 +76,9 @@ create table if not exists public.submissions (
 
 create index if not exists submissions_created_at_idx on public.submissions (created_at desc);
 create index if not exists submissions_status_idx     on public.submissions (status);
+alter table public.submissions
+  add column if not exists assigned_to uuid references public.profiles (id);
+create index if not exists submissions_assigned_to_idx on public.submissions (assigned_to);
 
 -- Fill in who reviewed and when, automatically
 create or replace function public.stamp_review()
@@ -104,26 +108,6 @@ drop policy if exists "profiles readable" on public.profiles;
 create policy "profiles readable" on public.profiles
   for select to authenticated using (true);
 
--- Submissions: supervisors see their own, team leaders see everything
-drop policy if exists "submissions read" on public.submissions;
-create policy "submissions read" on public.submissions
-  for select to authenticated
-  using (created_by = auth.uid() or public.my_role() = 'team_leader');
-
--- Anyone signed in can submit, only as themselves and only as "pending"
-drop policy if exists "submissions insert" on public.submissions;
-create policy "submissions insert" on public.submissions
-  for insert to authenticated
-  with check (created_by = auth.uid() and status = 'pending'
-              and public.my_role() in ('supervisor', 'team_leader'));
-
--- Only team leaders can approve / reject
-drop policy if exists "submissions review" on public.submissions;
-create policy "submissions review" on public.submissions
-  for update to authenticated
-  using (public.my_role() = 'team_leader')
-  with check (public.my_role() = 'team_leader');
-
 -- Table permissions (this project does not grant them automatically)
 grant usage on schema public to authenticated;
 grant select on public.profiles to authenticated;
@@ -136,6 +120,48 @@ revoke all on public.profiles, public.submissions from anon;
 revoke update on public.submissions from authenticated;
 grant  update (status, review_note) on public.submissions to authenticated;
 revoke delete on public.submissions from authenticated;
+
+-- Only team leaders with can_delete = true (e.g. "mohamed") may delete submissions
+alter table public.profiles add column if not exists can_delete boolean not null default false;
+
+create or replace function public.my_can_delete()
+returns boolean
+language sql stable security definer set search_path = public
+as $$
+  select coalesce((select can_delete from public.profiles where id = auth.uid()), false);
+$$;
+grant execute on function public.my_can_delete() to authenticated;
+
+drop policy if exists "submissions delete" on public.submissions;
+create policy "submissions delete" on public.submissions
+  for delete to authenticated
+  using (public.my_role() = 'team_leader' and public.my_can_delete());
+grant delete on public.submissions to authenticated;   -- the policy above limits who
+
+-- Who sees / approves what: each submission is sent to one team leader
+-- (assigned_to). Old ones (no assigned_to) are visible to all leaders;
+-- can_delete users (Director) see everything.
+drop policy if exists "submissions read" on public.submissions;
+create policy "submissions read" on public.submissions
+  for select to authenticated
+  using (created_by = auth.uid()
+         or public.my_can_delete()
+         or (public.my_role() = 'team_leader' and (assigned_to = auth.uid() or assigned_to is null)));
+
+drop policy if exists "submissions insert" on public.submissions;
+create policy "submissions insert" on public.submissions
+  for insert to authenticated
+  with check (created_by = auth.uid() and status = 'pending'
+              and public.my_role() in ('supervisor', 'team_leader')
+              and exists (select 1 from public.profiles p
+                          where p.id = assigned_to and p.role = 'team_leader'));
+
+drop policy if exists "submissions review" on public.submissions;
+create policy "submissions review" on public.submissions
+  for update to authenticated
+  using (public.my_role() = 'team_leader'
+         and (assigned_to = auth.uid() or assigned_to is null or public.my_can_delete()))
+  with check (public.my_role() = 'team_leader');
 
 -- ---------- 4. Live updates for the team leader page ----------
 do $$

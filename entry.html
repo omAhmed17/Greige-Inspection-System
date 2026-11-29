@@ -37,6 +37,9 @@
             <div class="chips" id="defectChips"></div>
           </div>
 
+          <label>Send to</label>
+          <div class="options" id="recipients"><span class="item-meta">Loading...</span></div>
+
           <label for="comment" id="commentLabel">Comment</label>
           <textarea id="comment" rows="4" maxlength="1000"></textarea>
 
@@ -59,9 +62,9 @@
   <script src="app.js"></script>
   <script>
     const TYPES = {
-      samples: { kind: "sample", title: "Samples", sub: "Select the machine, choose Rejected, Roll 1/2 or One Roll, write a comment, then submit to the Team Leader.",
+      samples: { kind: "sample", title: "Samples", sub: "Select the machine, choose Rejected, Roll 1/2 or One Roll, write a comment, then choose who it goes to and submit.",
                  step2: "Choose option & add comment", accent: "var(--sample)", soft: "var(--sample-soft)" },
-      defects: { kind: "defect", title: "Defects", sub: "Select the machine, write what the defect is, then submit to the Team Leader.",
+      defects: { kind: "defect", title: "Defects", sub: "Select the machine, write what the defect is, choose who it goes to, then submit.",
                  step2: "Describe the defect", accent: "var(--defect)", soft: "var(--defect-soft)" }
     };
 
@@ -86,6 +89,25 @@
       document.getElementById("comment").placeholder = isSample ? "Write your comment..." : "Any extra details...";
 
       let option = null;
+      let recipient = null;
+      let recipientName = "";
+
+      // Who it goes to: Knitting Production or Knitting Engineering
+      const recEl = document.getElementById("recipients");
+      try {
+        const recs = await fetchRecipients();
+        recEl.innerHTML = recs.length
+          ? recs.map(r => `<button type="button" class="opt" data-r="${r.id}">${escapeHtml(r.job_description)}</button>`).join("")
+          : `<span class="error" style="display:block">No Knitting Production / Engineering users found.</span>`;
+      } catch (ex) {
+        recEl.innerHTML = `<span class="error" style="display:block">Could not load: ${escapeHtml(ex.message)}</span>`;
+      }
+      recEl.addEventListener("click", e => {
+        const b = e.target.closest(".opt"); if (!b) return;
+        recipient = b.dataset.r; recipientName = b.textContent;
+        recEl.querySelectorAll(".opt").forEach(x => x.classList.toggle("selected", x === b));
+        updateSummary();
+      });
       const picker = renderMachinePicker(document.getElementById("picker"), updateSummary);
 
       // Sample option buttons
@@ -112,7 +134,8 @@
         const m = picker ? picker.get() : null;
         const what = isSample ? (option || "—") : (document.getElementById("defect").value.trim() || "—");
         document.getElementById("summary").innerHTML =
-          `Machine: <strong>${m || "—"}</strong> &nbsp;·&nbsp; ${isSample ? "Option" : "Defect"}: <strong>${escapeHtml(what)}</strong>`;
+          `Machine: <strong>${m || "—"}</strong> &nbsp;·&nbsp; ${isSample ? "Option" : "Defect"}: <strong>${escapeHtml(what)}</strong>` +
+          ` &nbsp;·&nbsp; To: <strong>${escapeHtml(recipientName || "—")}</strong>`;
       }
       updateSummary();
 
@@ -126,13 +149,14 @@
         const problem = !machine ? "Please select a machine number."
           : isSample && !option ? "Please choose Rejected, Roll 1/2 or One Roll."
           : isSample && !comment ? "Please add a comment."
-          : !isSample && !defect ? "Please write what the defect is." : null;
+          : !isSample && !defect ? "Please write what the defect is."
+          : !recipient ? "Please choose Knitting Production or Knitting Engineering." : null;
         if (problem) { err.textContent = problem; err.style.display = "block"; return; }
         err.style.display = "none";
 
         const btn = document.getElementById("submitBtn");
         btn.disabled = true; btn.textContent = "Submitting...";
-        const row = { kind: cfg.kind, machine_no: machine, comment: comment || null };
+        const row = { kind: cfg.kind, machine_no: machine, comment: comment || null, assigned_to: recipient };
         if (isSample) row.sample_option = option; else row.defect = defect;
 
         const { error } = await sb.from("submissions").insert(row);
@@ -143,6 +167,8 @@
         e.target.reset();
         option = null;
         optEl.querySelectorAll(".opt").forEach(x => x.classList.remove("selected"));
+        recipient = null; recipientName = "";
+        recEl.querySelectorAll(".opt").forEach(x => x.classList.remove("selected"));
         picker.reset();
         loadRecent();
       });
@@ -156,7 +182,7 @@
               <div class="item-head">
                 <div>
                   <div class="item-title">Machine ${escapeHtml(r.machine_no)} · ${escapeHtml(r.sample_option || r.defect)}</div>
-                  <div class="item-meta">${fmtDate(r.created_at)}${r.reviewer ? " · reviewed by " + escapeHtml(personName(r.reviewer)) : ""}</div>
+                  <div class="item-meta">${fmtDate(r.created_at)}${r.assignee ? " · to " + escapeHtml(r.assignee.job_description || personName(r.assignee)) : ""}${r.reviewer ? " · reviewed by " + escapeHtml(personName(r.reviewer)) : ""}</div>
                 </div>
                 ${statusBadge(r.status)}
               </div>
