@@ -154,6 +154,8 @@ function renderTopbar(profile) {
   const links = profile.role === "team_leader"
     ? [["dashboard.html", "Home"], ["approvals.html", "Approvals"], ["analytics.html", "Analytics"]]
     : [["dashboard.html", "Home"], ["entry.html?type=samples", "Samples"], ["entry.html?type=defects", "Defects"]];
+  if (profile.can_delete) links.push(["users.html", "Users"]);
+  links.push(["profile.html", "Profile"]);
   const here = location.pathname.split("/").pop() + location.search;
   bar.innerHTML = `
     <div class="brand"><a href="dashboard.html">Greige Inspection System</a></div>
@@ -161,13 +163,32 @@ function renderTopbar(profile) {
       `<a href="${href}" class="${here === href || (here === "" && href === "dashboard.html") ? "active" : ""}">${text}</a>`).join("")}</nav>
     <div class="user">
       ${profile.role === "team_leader" ? `
-        <button class="btn ghost small" id="enableAlertsBtn" hidden>&#128276; Enable alerts</button>
+        <button class="btn ghost small" id="enableAlertsBtn" title="Enable alerts" hidden>&#128276;<span class="lbl"> Enable alerts</span></button>
         <a class="bell" id="bellBtn" href="approvals.html" title="Pending approvals">&#128276;<span class="bell-count">0</span></a>` : ""}
-      <span><strong>${escapeHtml(profile.full_name || profile.username)}</strong>
-        <span class="role-tag">${escapeHtml(profile.job_description || ROLE_LABEL[profile.role])}</span></span>
+      <a class="me" href="profile.html" title="My profile"><strong>${escapeHtml(profile.full_name || profile.username)}</strong>
+        <span class="role-tag">${escapeHtml(profile.job_description || ROLE_LABEL[profile.role])}</span></a>
       <button class="btn ghost small" id="logoutBtn">Logout</button>
     </div>`;
   document.getElementById("logoutBtn").onclick = signOut;
+}
+
+// Eye buttons next to password fields: <button class="pw-eye" data-for="inputId">
+const EYE_ICON = `<svg class="eye-open" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
+  <svg class="eye-closed" viewBox="0 0 24 24" aria-hidden="true"><path d="M9.9 4.24A9.1 9.1 0 0 1 12 4c6.4 0 10 7 10 7a17.6 17.6 0 0 1-2.16 3.19M6.6 6.6C3.9 8.4 2 12 2 12s3.6 7 10 7a9.7 9.7 0 0 0 5.4-1.6"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/><path d="M2 2l20 20"/></svg>`;
+
+function setupPasswordEyes(root) {
+  root.querySelectorAll(".pw-eye").forEach(b => {
+    b.innerHTML = EYE_ICON;
+    b.title = "Show password";
+    b.addEventListener("click", () => {
+      const input = document.getElementById(b.dataset.for);
+      const show = input.type === "password";
+      input.type = show ? "text" : "password";
+      b.classList.toggle("showing", show);
+      b.title = show ? "Hide password" : "Show password";
+      b.setAttribute("aria-label", b.title);
+    });
+  });
 }
 
 /* ---------------- Machine picker ---------------- */

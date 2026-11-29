@@ -15,3 +15,6 @@ supabase/add_mohamed.sql
 
 # Contains the real password for the engineering login
 supabase/users_jobs.sql
+
+# Contains the real passwords of the existing users
+supabase/seed_passwords.sql

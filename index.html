@@ -9,17 +9,19 @@
 </head>
 <body>
   <div class="login-wrap">
-    <form class="login-box" id="loginForm" autocomplete="off">
+    <form class="login-box" id="loginForm" method="post" action="dashboard.html">
       <h1>Greige Inspection System</h1>
       <p class="sub">Sign in as Supervisor or Team Leader</p>
 
       <div class="error" id="error"></div>
 
       <label for="username">Username</label>
-      <input id="username" type="text" placeholder="Enter username" required autofocus>
+      <input id="username" name="username" type="text" placeholder="Enter username"
+             autocomplete="username" autocapitalize="none" spellcheck="false" required autofocus>
 
       <label for="password">Password</label>
-      <input id="password" type="password" placeholder="Enter password" required>
+      <input id="password" name="password" type="password" placeholder="Enter password"
+             autocomplete="current-password" required>
 
       <button class="btn full" type="submit" id="loginBtn">Login</button>
     </form>
@@ -42,7 +44,13 @@
       btn.disabled = true;
       btn.textContent = "Signing in...";
       try {
-        await signIn(document.getElementById("username").value, document.getElementById("password").value);
+        const username = document.getElementById("username").value;
+        const password = document.getElementById("password").value;
+        await signIn(username, password);
+        // Ask the browser to save the login (Chrome / Edge); others offer it on their own
+        if (window.PasswordCredential) {
+          try { await navigator.credentials.store(new PasswordCredential({ id: username.trim(), password })); } catch (_) {}
+        }
         window.location.href = "dashboard.html";
       } catch (ex) {
         err.textContent = ex.message === "Invalid login credentials" ? "Wrong username or password." : ex.message;

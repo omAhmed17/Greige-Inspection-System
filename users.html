@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Users – Greige Inspection System</title>
+  <link rel="preconnect" href="https://cdn.jsdelivr.net"><link rel="preconnect" href="https://envbdzsnwhtssvyfttgn.supabase.co" crossorigin>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body class="guard">
+  <header class="topbar" id="topbar"></header>
+
+  <main>
+    <h1 class="page-title">Users</h1>
+    <p class="page-sub">Every login with its username and password. You can change them, and every change is listed below.</p>
+
+    <div class="user-cards" id="users"><div class="loading">Loading...</div></div>
+
+    <section class="panel" style="margin-top:24px">
+      <div class="panel-head">
+        <h3>Change history</h3>
+        <select id="historyUser" style="margin:0;max-width:220px"><option value="">All users</option></select>
+      </div>
+      <div id="history"><div class="loading">Loading...</div></div>
+    </section>
+  </main>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/dist/umd/supabase.min.js"></script>
+  <script src="config.js"></script>
+  <script src="leader-alerts.js"></script>
+  <script src="app.js"></script>
+  <script>
+    (async () => {
+      const me = await requireRole(["team_leader"]);
+      if (!me) return;
+      if (!me.can_delete) { location.replace("dashboard.html?denied=1"); return; }
+
+      let users = [];
+      let changes = [];
+      const one = x => (Array.isArray(x) ? x[0] : x);
+
+      async function loadUsers() {
+        const { data, error } = await sb.from("profiles")
+          .select("id, username, full_name, role, job_description, can_delete, user_credentials(password, updated_at)")
+          .order("username");
+        const el = document.getElementById("users");
+        if (error) { el.innerHTML = `<div class="empty">Could not load: ${escapeHtml(error.message)}. Run supabase/accounts.sql.</div>`; return; }
+        users = data;
+        el.innerHTML = users.map(u => {
+          const cred = one(u.user_credentials);
+          return `
+          <div class="panel user-card" data-id="${u.id}">
+            <div class="user-card-head">
+              <div>
+                <div class="item-title">${escapeHtml(u.full_name || u.username)}</div>
+                <div class="item-meta">${escapeHtml(u.job_description || ROLE_LABEL[u.role])}${u.can_delete ? " · can delete" : ""}</div>
+              </div>
+              <button class="btn ghost small" data-edit>&#9998; Edit</button>
+            </div>
+            <dl class="cred">
+              <dt>Username</dt><dd><code>${escapeHtml(u.username)}</code></dd>
+              <dt>Password</dt>
+              <dd>${cred
+                ? `<code class="pw" data-pw="${escapeHtml(cred.password)}">••••••••</code>
+                   <button class="btn ghost small" data-show>Show</button>`
+                : `<span class="item-meta">Not known yet – set a new one with Edit</span>`}</dd>
+            </dl>
+            <form class="edit-form" hidden>
+              <label>New username</label>
+              <input name="username" type="text" value="${escapeHtml(u.username)}" autocapitalize="none" spellcheck="false" maxlength="30" autocomplete="off">
+              <label>New password <span class="hint">(leave empty to keep it)</span></label>
+              <input name="password" type="text" minlength="8" autocomplete="off" placeholder="At least 8 characters">
+              <div class="error"></div>
+              <div class="row-actions">
+                <button type="button" class="btn ghost small" data-cancel>Cancel</button>
+                <button type="submit" class="btn small">Save</button>
+              </div>
+            </form>
+          </div>`;
+        }).join("");
+
+        const sel = document.getElementById("historyUser");
+        const keep = sel.value;
+        sel.innerHTML = `<option value="">All users</option>` +
+          users.map(u => `<option value="${u.id}">${escapeHtml(u.username)}</option>`).join("");
+        sel.value = keep;
+      }
+
+      async function loadHistory() {
+        const { data, error } = await sb.from("account_changes")
+          .select("*, user:profiles!account_changes_user_id_fkey(username, full_name), by:profiles!account_changes_changed_by_fkey(username, full_name)")
+          .order("created_at", { ascending: false }).limit(300);
+        if (error) { document.getElementById("history").innerHTML = `<div class="empty">Could not load: ${escapeHtml(error.message)}</div>`; return; }
+        changes = data;
+        renderHistory();
+      }
+
+      function renderHistory() {
+        const who = document.getElementById("historyUser").value;
+        const rows = changes.filter(c => !who || c.user_id === who);
+        document.getElementById("history").innerHTML = rows.length ? rows.map(c => {
+          const self = c.changed_by === c.user_id;
+          return `
+          <div class="history-row">
+            <div><strong>${escapeHtml(personName(c.user) || "deleted user")}</strong> changed
+              <span class="kind-tag ${c.field === "password" ? "defect" : "sample"}">${c.field}</span></div>
+            <div class="history-change"><code>${escapeHtml(c.old_value ?? "—")}</code> &rarr; <code>${escapeHtml(c.new_value ?? "—")}</code></div>
+            <div class="item-meta">${self ? "by themselves" : "by " + escapeHtml(personName(c.by) || "—")} · ${fmtDate(c.created_at)}</div>
+          </div>`;
+        }).join("") : `<div class="empty">No changes yet.</div>`;
+      }
+      document.getElementById("historyUser").addEventListener("change", renderHistory);
+
+      const usersEl = document.getElementById("users");
+      usersEl.addEventListener("click", async e => {
+        const card = e.target.closest(".user-card"); if (!card) return;
+        const form = card.querySelector(".edit-form");
+        if (e.target.closest("[data-show]")) {
+          const pw = card.querySelector(".pw"), b = e.target.closest("[data-show]");
+          const shown = b.textContent === "Hide";
+          pw.textContent = shown ? "••••••••" : pw.dataset.pw;
+          b.textContent = shown ? "Show" : "Hide";
+        } else if (e.target.closest("[data-edit]")) {
+          form.hidden = !form.hidden;
+        } else if (e.target.closest("[data-cancel]")) {
+          form.hidden = true;
+        }
+      });
+      usersEl.addEventListener("submit", async e => {
+        e.preventDefault();
+        const form = e.target, card = form.closest(".user-card");
+        const u = users.find(x => x.id === card.dataset.id);
+        const err = form.querySelector(".error");
+        const username = form.username.value.trim().toLowerCase();
+        const pw = form.password.value;
+        const problem = !username ? "Username can't be empty."
+          : username === u.username && !pw ? "Nothing to change."
+          : pw && pw.length < 8 ? "Password must be at least 8 characters." : null;
+        if (problem) { err.textContent = problem; err.style.display = "block"; return; }
+        err.style.display = "none";
+
+        const btn = form.querySelector("[type=submit]");
+        btn.disabled = true;
+        const { error } = await sb.rpc("admin_set_account", {
+          p_user: u.id,
+          p_new_username: username === u.username ? null : username,
+          p_new_password: pw || null
+        });
+        btn.disabled = false;
+        if (error) { err.textContent = error.message; err.style.display = "block"; return; }
+        toast(`Saved for ${username}`);
+        if (u.id === me.id) renderTopbar(await fetchProfile(me.id));
+        loadUsers(); loadHistory();
+      });
+
+      // live: a user changed their own details
+      sb.channel("account-changes")
+        .on("postgres_changes", { event: "INSERT", schema: "public", table: "account_changes" }, () => { loadUsers(); loadHistory(); })
+        .subscribe();
+
+      loadUsers();
+      loadHistory();
+    })();
+  </script>
+</body>
+</html>

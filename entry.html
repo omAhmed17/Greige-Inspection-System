@@ -94,14 +94,13 @@
 
       // Who it goes to: Knitting Production or Knitting Engineering
       const recEl = document.getElementById("recipients");
-      try {
-        const recs = await fetchRecipients();
+      fetchRecipients().then(recs => {
         recEl.innerHTML = recs.length
           ? recs.map(r => `<button type="button" class="opt" data-r="${r.id}">${escapeHtml(r.job_description)}</button>`).join("")
           : `<span class="error" style="display:block">No Knitting Production / Engineering users found.</span>`;
-      } catch (ex) {
+      }).catch(ex => {
         recEl.innerHTML = `<span class="error" style="display:block">Could not load: ${escapeHtml(ex.message)}</span>`;
-      }
+      });
       recEl.addEventListener("click", e => {
         const b = e.target.closest(".opt"); if (!b) return;
         recipient = b.dataset.r; recipientName = b.textContent;

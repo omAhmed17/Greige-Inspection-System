@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>My profile – Greige Inspection System</title>
+  <link rel="preconnect" href="https://cdn.jsdelivr.net"><link rel="preconnect" href="https://envbdzsnwhtssvyfttgn.supabase.co" crossorigin>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body class="guard">
+  <header class="topbar" id="topbar"></header>
+
+  <main class="narrow">
+    <section class="profile-card" id="card"></section>
+
+    <form class="panel profile-form" id="form" autocomplete="on">
+      <div class="form-section">
+        <h3>&#128100; Username</h3>
+        <p class="section-hint">This is what you type on the login page.</p>
+        <label for="newUsername">Username</label>
+        <input id="newUsername" name="username" type="text" autocomplete="username"
+               autocapitalize="none" spellcheck="false" maxlength="30">
+      </div>
+
+      <div class="form-section">
+        <h3>&#128274; Password</h3>
+        <p class="section-hint">Leave empty to keep your current password. At least 8 characters.</p>
+        <div class="two-cols">
+          <div>
+            <label for="newPassword">New password</label>
+            <div class="pw-field">
+              <input id="newPassword" name="new-password" type="password" autocomplete="new-password" minlength="8">
+              <button type="button" class="pw-eye" data-for="newPassword" aria-label="Show password"></button>
+            </div>
+          </div>
+          <div>
+            <label for="confirmPassword">Repeat new password</label>
+            <div class="pw-field">
+              <input id="confirmPassword" type="password" autocomplete="new-password">
+              <button type="button" class="pw-eye" data-for="confirmPassword" aria-label="Show password"></button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="form-section confirm">
+        <label for="currentPassword">Type your current password to save</label>
+        <div class="pw-field">
+          <input id="currentPassword" name="password" type="password" autocomplete="current-password" required>
+          <button type="button" class="pw-eye" data-for="currentPassword" aria-label="Show password"></button>
+        </div>
+        <div class="error" id="formError"></div>
+        <button class="btn full" type="submit" id="saveBtn">Save changes</button>
+      </div>
+    </form>
+  </main>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/dist/umd/supabase.min.js"></script>
+  <script src="config.js"></script>
+  <script src="leader-alerts.js"></script>
+  <script src="app.js"></script>
+  <script>
+    (async () => {
+      let me = await requireRole();
+      if (!me) return;
+      setupPasswordEyes(document);
+
+      function showInfo() {
+        const name = me.full_name || me.username;
+        const job = me.job_description || ROLE_LABEL[me.role];
+        const initials = name.split(/\s+/).map(w => w[0]).join("").slice(0, 2).toUpperCase();
+        document.getElementById("card").innerHTML = `
+          <div class="profile-banner"></div>
+          <div class="profile-main">
+            <div class="avatar">${escapeHtml(initials)}</div>
+            <div class="profile-name">
+              <h1>${escapeHtml(name)}</h1>
+              <div class="badges">
+                <span class="badge job">${escapeHtml(job)}</span>
+                ${me.can_delete ? `<span class="badge admin">Can delete &amp; manage users</span>` : ""}
+              </div>
+            </div>
+          </div>
+          <div class="profile-facts">
+            <div><small>Username</small><strong>${escapeHtml(me.username)}</strong></div>
+            <div><small>Account type</small><strong>${escapeHtml(ROLE_LABEL[me.role])}</strong></div>
+            <div><small>Job</small><strong>${escapeHtml(job)}</strong></div>
+          </div>`;
+        document.getElementById("newUsername").value = me.username;
+      }
+      showInfo();
+
+      document.getElementById("form").addEventListener("submit", async e => {
+        e.preventDefault();
+        const err = document.getElementById("formError");
+        const username = document.getElementById("newUsername").value.trim().toLowerCase();
+        const pw = document.getElementById("newPassword").value;
+        const pw2 = document.getElementById("confirmPassword").value;
+        const current = document.getElementById("currentPassword").value;
+
+        const problem = !username ? "Username can't be empty."
+          : username === me.username && !pw ? "Nothing to change."
+          : pw && pw.length < 8 ? "New password must be at least 8 characters."
+          : pw !== pw2 ? "The two new passwords are not the same." : null;
+        if (problem) { err.textContent = problem; err.style.display = "block"; return; }
+        err.style.display = "none";
+
+        const btn = document.getElementById("saveBtn");
+        btn.disabled = true; btn.textContent = "Saving...";
+        const { error } = await sb.rpc("change_my_account", {
+          p_current_password: current,
+          p_new_username: username === me.username ? null : username,
+          p_new_password: pw || null
+        });
+        btn.disabled = false; btn.textContent = "Save changes";
+        if (error) { err.textContent = error.message; err.style.display = "block"; return; }
+
+        // let the browser update its saved login
+        if (window.PasswordCredential) {
+          try { await navigator.credentials.store(new PasswordCredential({ id: username, password: pw || current })); } catch (_) {}
+        }
+        me = await fetchProfile(me.id);
+        renderTopbar(me);
+        showInfo();
+        e.target.reset();
+        document.getElementById("newUsername").value = me.username;
+        toast("Saved. Use your new details next time you log in.");
+      });
+    })();
+  </script>
+</body>
+</html>
