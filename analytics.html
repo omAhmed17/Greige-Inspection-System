@@ -206,7 +206,7 @@
       function render() {
         const n = s => rows.filter(r => r.status === s).length;
         const samples = rows.filter(r => r.kind === "sample");
-        const defects = rows.filter(r => r.kind === "defect");
+        const defects = rows.filter(r => r.defect && r.defect.trim()); // defects + samples with a defect type
         const reviewed = n("approved") + n("rejected");
         document.getElementById("kpis").innerHTML = [
           ["Total", rows.length], ["Samples", samples.length], ["Defects", defects.length],
@@ -257,7 +257,7 @@
         add("Type", countBy(rows, r => r.kind));
         add("Status", countBy(rows, r => r.status));
         add("Sample option", countBy(rows.filter(r => r.kind === "sample"), r => r.sample_option));
-        add("Defect", countBy(rows.filter(r => r.kind === "defect"), r => r.defect.trim()));
+        add("Defect", countBy(rows.filter(r => r.defect && r.defect.trim()), r => r.defect.trim()));
         add("Machine", countBy(rows, r => r.machine_no));
         add("Supervisor", countBy(rows, r => personName(r.creator)));
         add("Day", countBy(rows, r => dayKey(r.created_at)).sort((a, b) => a[0].localeCompare(b[0])));

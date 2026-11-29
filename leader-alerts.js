@@ -65,7 +65,7 @@
     const first = items[0];
     const title = items.length === 1 ? `New ${first.kind} – Machine ${first.machine_no}` : `${items.length} new submissions`;
     const body = items.length === 1
-      ? `${first.sample_option || first.defect} · by ${personName(first.creator)}`
+      ? `${submissionLabel(first)} · by ${personName(first.creator)}`
       : items.slice(0, 3).map(r => `${r.kind} · ${r.machine_no}`).join("\n");
     try {
       const n = new Notification(title, { body, tag: "gis-new-submissions", renotify: true, requireInteraction: true });
@@ -94,7 +94,7 @@
     const list = items.slice(0, 6).map(r => `
       <li class="${r.kind}">
         <span class="kind-tag ${r.kind}">${r.kind}</span>
-        <strong>Machine ${escapeHtml(r.machine_no)}</strong> · ${escapeHtml(r.sample_option || r.defect)}
+        <strong>Machine ${escapeHtml(r.machine_no)}</strong> · ${escapeHtml(submissionLabel(r))}
         <div class="item-meta">by ${escapeHtml(personName(r.creator))} · ${fmtDate(r.created_at)}</div>
       </li>`).join("");
     modal.innerHTML = `

@@ -1,6 +1,10 @@
 // Shared code for every page: Supabase client, login, roles, machines, helpers.
 
-const sb = window.supabase.createClient(APP_CONFIG.SUPABASE_URL, APP_CONFIG.SUPABASE_KEY);
+// Login is kept per browser TAB (sessionStorage), so each tab can be signed
+// in as a different user. Closing the tab signs that tab out.
+const sb = window.supabase.createClient(APP_CONFIG.SUPABASE_URL, APP_CONFIG.SUPABASE_KEY, {
+  auth: { storage: window.sessionStorage, persistSession: true, autoRefreshToken: true }
+});
 
 /* ---------------- Machines (sorted, 10 per row) ---------------- */
 const MACHINE_ROWS = [
@@ -77,7 +81,7 @@ async function signIn(username, password) {
 }
 
 async function signOut() {
-  localStorage.removeItem(PROFILE_CACHE);
+  sessionStorage.removeItem(PROFILE_CACHE);
   await sb.auth.signOut({ scope: "local" });
   window.location.href = "index.html";
 }
@@ -89,7 +93,7 @@ const PROFILE_CACHE = "jad_profile";
 
 function cachedProfile(userId) {
   try {
-    const p = JSON.parse(localStorage.getItem(PROFILE_CACHE));
+    const p = JSON.parse(sessionStorage.getItem(PROFILE_CACHE));
     return p && p.id === userId ? p : null;
   } catch { return null; }
 }
@@ -97,7 +101,7 @@ function cachedProfile(userId) {
 async function getProfile() {
   // getSession reads the saved login from the browser – no network call
   const { data: { session } } = await sb.auth.getSession();
-  if (!session) { localStorage.removeItem(PROFILE_CACHE); return null; }
+  if (!session) { sessionStorage.removeItem(PROFILE_CACHE); return null; }
   const userId = session.user.id;
 
   const cached = cachedProfile(userId);
@@ -106,7 +110,7 @@ async function getProfile() {
     sb.from("profiles").select("*").eq("id", userId).maybeSingle().then(({ data, error }) => {
       if (error) return;                       // network hiccup – keep the page
       if (!data) return signOut();             // user was removed
-      localStorage.setItem(PROFILE_CACHE, JSON.stringify(data));
+      sessionStorage.setItem(PROFILE_CACHE, JSON.stringify(data));
       if (data.role !== cached.role) location.reload(); // role changed
     });
     return cached;
@@ -126,7 +130,7 @@ async function fetchProfile(userId) {
     await sb.auth.signOut();
     throw new Error("This user has no profile yet. Run supabase/schema.sql in Supabase.");
   }
-  localStorage.setItem(PROFILE_CACHE, JSON.stringify(data));
+  sessionStorage.setItem(PROFILE_CACHE, JSON.stringify(data));
   return data;
 }
 
@@ -300,6 +304,9 @@ async function querySubmissions(filters, select) {
 }
 
 const personName = p => (p ? p.full_name || p.username : "");
+
+// "Roll 1/2 · 21-HOLE" for a sample with a defect type, otherwise just one of them
+const submissionLabel = r => [r.sample_option, r.defect].filter(Boolean).join(" · ");
 
 // Team leaders a supervisor can send a sample/defect to
 const RECIPIENT_JOBS = ["Knitting Production", "Knitting Engineering"];

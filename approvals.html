@@ -76,7 +76,7 @@
             <div class="item-head">
               <div>
                 <div class="item-title"><span class="kind-tag ${r.kind}">${r.kind}</span>
-                  Machine ${escapeHtml(r.machine_no)} · ${escapeHtml(r.sample_option || r.defect)}</div>
+                  Machine ${escapeHtml(r.machine_no)} · ${escapeHtml(submissionLabel(r))}</div>
                 <div class="item-meta">By ${escapeHtml(personName(r.creator))}${r.assignee ? ` → ${escapeHtml(r.assignee.job_description || personName(r.assignee))}` : ""} · ${fmtDate(r.created_at)}
                   ${r.reviewer ? ` · ${r.status} by ${escapeHtml(personName(r.reviewer))} ${fmtDate(r.reviewed_at)}` : ""}</div>
               </div>

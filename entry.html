@@ -32,7 +32,7 @@
           </div>
 
           <div id="defectFields" hidden>
-            <label for="defect">What is the defect?</label>
+            <label for="defect" id="defectLabel">What is the defect?</label>
             <input id="defect" type="text" placeholder="Describe the defect" maxlength="200">
             <div class="chips" id="defectChips"></div>
           </div>
@@ -84,7 +84,11 @@
 
       const isSample = cfg.kind === "sample";
       document.getElementById("sampleFields").hidden = !isSample;
-      document.getElementById("defectFields").hidden = isSample;
+      document.getElementById("defectFields").hidden = false; // samples can also have a defect type
+      if (isSample) {
+        document.getElementById("defectLabel").textContent = "Defect type (optional)";
+        document.getElementById("defect").placeholder = "Pick a defect type or leave empty";
+      }
       document.getElementById("commentLabel").textContent = isSample ? "Comment (required)" : "Comment (optional)";
       document.getElementById("comment").placeholder = isSample ? "Write your comment..." : "Any extra details...";
 
@@ -131,9 +135,11 @@
 
       function updateSummary() {
         const m = picker ? picker.get() : null;
-        const what = isSample ? (option || "—") : (document.getElementById("defect").value.trim() || "—");
+        const d = document.getElementById("defect").value.trim();
         document.getElementById("summary").innerHTML =
-          `Machine: <strong>${m || "—"}</strong> &nbsp;·&nbsp; ${isSample ? "Option" : "Defect"}: <strong>${escapeHtml(what)}</strong>` +
+          `Machine: <strong>${m || "—"}</strong>` +
+          (isSample ? ` &nbsp;·&nbsp; Option: <strong>${escapeHtml(option || "—")}</strong>` : "") +
+          (isSample && !d ? "" : ` &nbsp;·&nbsp; Defect: <strong>${escapeHtml(d || "—")}</strong>`) +
           ` &nbsp;·&nbsp; To: <strong>${escapeHtml(recipientName || "—")}</strong>`;
       }
       updateSummary();
@@ -156,7 +162,8 @@
         const btn = document.getElementById("submitBtn");
         btn.disabled = true; btn.textContent = "Submitting...";
         const row = { kind: cfg.kind, machine_no: machine, comment: comment || null, assigned_to: recipient };
-        if (isSample) row.sample_option = option; else row.defect = defect;
+        if (isSample) row.sample_option = option;
+        if (defect) row.defect = defect;
 
         const { error } = await sb.from("submissions").insert(row);
         btn.disabled = false; btn.textContent = "Submit for approval";
@@ -172,15 +179,26 @@
         loadRecent();
       });
 
+      // Status of my recent submissions, to notice approvals / rejections
+      let lastStatus = null;   // id -> status
+      let lastSig = "";
+
       async function loadRecent() {
         const el = document.getElementById("recent");
         try {
           const rows = await fetchSubmissions({ kind: cfg.kind, mine: me.id, limit: 15 });
+          if (lastStatus) {
+            rows.filter(r => lastStatus[r.id] && lastStatus[r.id] !== r.status && r.status !== "pending")
+              .forEach(r => toast(`Machine ${r.machine_no}: ${r.status}${r.reviewer ? " by " + personName(r.reviewer) : ""}`,
+                                  r.status === "rejected" ? "error" : "ok"));
+          }
+          lastStatus = Object.fromEntries(rows.map(r => [r.id, r.status]));
+          lastSig = rows.map(r => r.id + r.status + (r.reviewed_at || "") + (r.review_note || "")).join("|");
           el.innerHTML = rows.length ? rows.map(r => `
             <div class="item ${r.kind}">
               <div class="item-head">
                 <div>
-                  <div class="item-title">Machine ${escapeHtml(r.machine_no)} · ${escapeHtml(r.sample_option || r.defect)}</div>
+                  <div class="item-title">Machine ${escapeHtml(r.machine_no)} · ${escapeHtml(submissionLabel(r))}</div>
                   <div class="item-meta">${fmtDate(r.created_at)}${r.assignee ? " · to " + escapeHtml(r.assignee.job_description || personName(r.assignee)) : ""}${r.reviewer ? " · reviewed by " + escapeHtml(personName(r.reviewer)) : ""}</div>
                 </div>
                 ${statusBadge(r.status)}
@@ -193,6 +211,24 @@
         }
       }
       loadRecent();
+
+      // Check every second (only while this tab is visible) so an approval
+      // shows up right away. A tiny query; the full list reloads only on change.
+      let polling = false;
+      setInterval(async () => {
+        if (polling || document.hidden) return;
+        polling = true;
+        try {
+          const { data, error } = await sb.from("submissions")
+            .select("id, status, reviewed_at, review_note")
+            .eq("created_by", me.id).eq("kind", cfg.kind)
+            .order("created_at", { ascending: false }).limit(15);
+          if (!error) {
+            const sig = data.map(r => r.id + r.status + (r.reviewed_at || "") + (r.review_note || "")).join("|");
+            if (sig !== lastSig) await loadRecent();
+          }
+        } finally { polling = false; }
+      }, 1000);
     })();
   </script>
 </body>
