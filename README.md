@@ -10,8 +10,9 @@ Plain HTML / CSS / JS app with Supabase as the database and login.
 | `dashboard.html` | everyone | Home – Supervisor sees **Samples** / **Defects** cards, Team Leader sees **Approvals** / **Analytics** |
 | `entry.html?type=samples` | supervisor | Pick machine → choose **+X / R 1/2 / R+** → comment (required) → submit |
 | `entry.html?type=defects` | supervisor | Pick machine → write the defect → optional comment → submit |
-| `approvals.html` | team leader | Approve / reject pending submissions (updates live) |
+| `approvals.html` | team leader | Production and Engineering each **Accept / Reject** for their own department; missing replies show as **Did not reply** (updates live) |
 | `analytics.html` | team leader | KPIs, charts per day / machine / defect / option / supervisor, **CSV export** |
+| `replies.html` | Director only | How much Production and Engineering accepted, rejected or did not reply: charts, tables per department / type / person, all records, **CSV export** |
 
 ## Setup (one time)
 
@@ -31,6 +32,15 @@ paste it into the SQL Editor and **Run**. It creates `inspection` (supervisor), 
 
 People log in with just the username part (`sup1`) and the password.
 Every new user starts as **supervisor**.
+
+### 2b. Department replies + 9 Production users
+Run these two in the SQL Editor, in this order:
+
+1. `supabase/department_replies.sql` – each sample/defect is sent to Production and/or Engineering;
+   every user of a department can reply for it. The final status is *pending* until every department
+   it was sent to has replied, then *rejected* if any department rejected, otherwise *approved*.
+2. `supabase/production_users.sql` – adds `production1` … `production9` (Knitting Production) with random
+   passwords. The passwords are shown at the end of the script and on the Director's **Users** page.
 
 ### 3. Make someone Team Leader (and set display names)
 Run in the SQL Editor:

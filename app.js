@@ -158,7 +158,7 @@ function renderTopbar(profile) {
   const links = profile.role === "team_leader"
     ? [["dashboard.html", "Home"], ["approvals.html", "Approvals"], ["analytics.html", "Analytics"]]
     : [["dashboard.html", "Home"], ["entry.html?type=samples", "Samples"], ["entry.html?type=defects", "Defects"]];
-  if (profile.can_delete) links.push(["users.html", "Users"]);
+  if (profile.can_delete) links.push(["replies.html", "Replies report"], ["users.html", "Users"]);
   links.push(["profile.html", "Profile"]);
   const here = location.pathname.split("/").pop() + location.search;
   bar.innerHTML = `
@@ -284,26 +284,38 @@ async function fetchSubmissions(filters = {}) {
 }
 
 // Names of the team leaders each submission was sent to -> r.sentTo ("Knitting Production, Knitting Engineering")
-let leaderNames = null;
+// and the departments it waits on -> r.departments (["production", "engineering"])
+let leaderNames = null, leaderDept = null;
 async function addSentTo(rows) {
   if (!leaderNames) {
-    const { data } = await sb.from("profiles").select("id, username, full_name, job_description");
+    const { data } = await sb.from("profiles").select("*");
     leaderNames = Object.fromEntries((data || []).map(p => [p.id, p.job_description || personName(p)]));
+    leaderDept = Object.fromEntries((data || []).map(p => [p.id, departmentOf(p)]));
   }
   rows.forEach(r => {
     const ids = r.recipients && r.recipients.length ? r.recipients : (r.assigned_to ? [r.assigned_to] : []);
-    r.sentTo = ids.map(id => leaderNames[id] || "?").join(", ");
+    if (!r.departments || !r.departments.length) {
+      const d = [...new Set(ids.map(id => leaderDept[id]).filter(Boolean))];
+      r.departments = d.length ? d : DEPARTMENTS.map(x => x.key);
+    }
+    r.departments = DEPARTMENTS.map(x => x.key).filter(k => r.departments.includes(k));
+    r.sentTo = r.departments.map(k => DEPT[k].job).join(", ") || ids.map(id => leaderNames[id] || "?").join(", ");
+    r.replies = r.replies || [];
   });
 }
 
+const ASSIGNEE_SELECT = ", assignee:profiles!submissions_assigned_to_fkey(username, full_name, job_description)";
+const REPLIES_SELECT = ", replies:submission_replies(id, department, decision, note, replied_at, replied_by, replier:profiles!submission_replies_replied_by_fkey(username, full_name))";
+
 async function fetchSubmissionRows(filters) {
-  try {
-    return await querySubmissions(filters, SUBMISSION_SELECT + ", assignee:profiles!submissions_assigned_to_fkey(username, full_name, job_description)");
-  } catch (e) {
-    // assign_to.sql not run yet (no "sent to" column) – still show the data
-    if (e.code !== "PGRST200") throw e;
-    console.warn("Run supabase/assign_to.sql to enable 'Send to'.");
-    return querySubmissions(filters, SUBMISSION_SELECT);
+  // Newest database first; fall back if an update SQL has not been run yet
+  for (const extra of [ASSIGNEE_SELECT + REPLIES_SELECT, ASSIGNEE_SELECT, ""]) {
+    try {
+      return await querySubmissions(filters, SUBMISSION_SELECT + extra);
+    } catch (e) {
+      if (e.code !== "PGRST200" || !extra) throw e;
+      console.warn("Database update missing (run supabase/department_replies.sql):", e.message);
+    }
   }
 }
 
@@ -331,12 +343,44 @@ const submissionLabel = r => [r.sample_option, r.defect].filter(Boolean).join(" 
 const DEFECT_SEPARATOR = ", ";
 const splitDefects = text => (text || "").split(",").map(x => x.trim()).filter(Boolean);
 
-// Team leaders a supervisor can send a sample/defect to
-const RECIPIENT_JOBS = ["Knitting Production", "Knitting Engineering"];
-async function fetchRecipients() {
-  const { data, error } = await sb.from("profiles")
-    .select("id, username, full_name, job_description")
-    .eq("role", "team_leader").in("job_description", RECIPIENT_JOBS);
+/* ---------------- Departments & replies ---------------- */
+// Each sample/defect is sent to one or both departments; every department replies Accept / Reject.
+const DEPARTMENTS = [
+  { key: "production",  name: "Production",  job: "Knitting Production" },
+  { key: "engineering", name: "Engineering", job: "Knitting Engineering" }
+];
+const DEPT = Object.fromEntries(DEPARTMENTS.map(d => [d.key, d]));
+const RECIPIENT_JOBS = DEPARTMENTS.map(d => d.job);
+
+// profile -> "production" | "engineering" | null
+const departmentOf = p => p && p.role === "team_leader"
+  ? (p.department || (DEPARTMENTS.find(d => d.job === p.job_description) || {}).key || null) : null;
+
+// Departments that can be chosen in "Send to", with the user ids in each
+async function fetchDepartments() {
+  const { data, error } = await sb.from("profiles").select("*").eq("role", "team_leader");
   if (error) throw error;
-  return data.sort((a, b) => RECIPIENT_JOBS.indexOf(a.job_description) - RECIPIENT_JOBS.indexOf(b.job_description));
+  return DEPARTMENTS
+    .map(d => ({ ...d, ids: data.filter(p => departmentOf(p) === d.key).map(p => p.id) }))
+    .filter(d => d.ids.length);
+}
+
+// The reply of one department to a submission (or undefined)
+const replyOf = (r, dept) => (r.replies || []).find(x => x.department === dept);
+
+// Departments that still did not reply
+const missingReplies = r => (r.departments || []).filter(d => !replyOf(r, d));
+
+// "Production: ✓ Accepted by Ali · Engineering: ⌛ Did not reply"
+function replyBadges(r) {
+  if (!r.departments || !r.departments.length) return "";
+  return `<div class="replies">${r.departments.map(d => {
+    const x = replyOf(r, d);
+    if (!x) return `<div class="reply none"><span class="reply-dept">${DEPT[d].name}</span>
+      <span class="reply-state">&#8987; Did not reply</span></div>`;
+    return `<div class="reply ${x.decision}"><span class="reply-dept">${DEPT[d].name}</span>
+      <span class="reply-state">${x.decision === "accepted" ? "&#10003; Accepted" : "&#10007; Rejected"}</span>
+      <span class="reply-by">by ${escapeHtml(personName(x.replier) || "—")} · ${fmtDate(x.replied_at)}</span>
+      ${x.note ? `<div class="reply-note">${escapeHtml(x.note)}</div>` : ""}</div>`;
+  }).join("")}</div>`;
 }

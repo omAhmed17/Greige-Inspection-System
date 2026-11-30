@@ -15,6 +15,8 @@
   let checking = false;
   let lastTick = Date.now();
   let shownIds = new Set();
+  let myDept = null;          // "production" / "engineering" – alerts only for what my department did not reply to
+  let withReplies = true;
 
   /* ---------- sound (generated, no audio file needed) ---------- */
   function unlockAudio() {
@@ -121,7 +123,7 @@
     if (!bell) return;
     bell.querySelector(".bell-count").textContent = count;
     bell.classList.toggle("has", count > 0);
-    bell.title = `${count} pending approval${count === 1 ? "" : "s"}`;
+    bell.title = `${count} waiting for ${myDept ? "your department's" : "a"} reply`;
   }
 
   function setupEnableButton() {
@@ -143,12 +145,18 @@
     if (checking) return;
     checking = true;
     try {
-      const { data, error } = await sb.from("submissions")
-        .select("id, kind, machine_no, sample_option, defect, created_at, creator:profiles!submissions_created_by_fkey(username, full_name)")
+      const base = "id, kind, machine_no, sample_option, defect, created_at, departments, creator:profiles!submissions_created_by_fkey(username, full_name)";
+      let { data, error } = await sb.from("submissions")
+        .select(withReplies ? base + ", replies:submission_replies(department)" : "id, kind, machine_no, sample_option, defect, created_at, creator:profiles!submissions_created_by_fkey(username, full_name)")
         .eq("status", "pending")
         .order("created_at", { ascending: false })
         .limit(200);
+      if (error && withReplies && (error.code === "PGRST200" || error.code === "42703")) { withReplies = false; checking = false; return check(); }
       if (error) return;
+      if (myDept && withReplies) {
+        data = data.filter(r => (!r.departments || r.departments.includes(myDept))
+                             && !(r.replies || []).some(x => x.department === myDept));
+      }
 
       updateBell(data.length);
       const unseen = data.filter(r => r.created_at > seenAt());
@@ -168,12 +176,14 @@
   /* ---------- start ---------- */
   window.startLeaderAlerts = function (profile) {
     if (profile && profile.id) SEEN_KEY = "gis_alerts_seen_at_" + profile.id;
+    myDept = typeof departmentOf === "function" ? departmentOf(profile) : null;
     setupEnableButton();
     check();
 
     // live: new submission or one approved somewhere else
     sb.channel("leader-alerts")
       .on("postgres_changes", { event: "*", schema: "public", table: "submissions" }, () => check())
+      .on("postgres_changes", { event: "*", schema: "public", table: "submission_replies" }, () => check())
       .subscribe();
 
     // laptop opened / tab shown / internet back

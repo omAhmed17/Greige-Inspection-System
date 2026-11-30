@@ -42,10 +42,24 @@
     (async () => {
       const me = await requireRole(["team_leader"]);
       if (!me) return;
+      const myDept = departmentOf(me);    // null for the Director
+      const deptName = myDept ? DEPT[myDept].name : "";
 
-      const STATUSES = [["pending", "Pending"], ["approved", "Approved"], ["rejected", "Rejected"], ["", "All"]];
-      let status = "pending";
+      if (myDept) document.querySelector(".page-sub").textContent =
+        `Samples and defects sent to ${DEPT[myDept].job}. Accept or reject each one for ${deptName}; the other department replies for itself.`;
+
+      // "mine" = sent to my department and my department did not reply yet
+      const STATUSES = [
+        ...(myDept ? [["mine", `Waiting for ${deptName} reply`]] : [["noreply", "Someone did not reply"]]),
+        ["pending", "Pending"], ["approved", "Approved"], ["rejected", "Rejected"], ["", "All"]];
+      let status = STATUSES[0][0];
       let rows = [];
+
+      const needsMyReply = r => myDept && r.departments.includes(myDept) && !replyOf(r, myDept);
+      const matches = (r, s) => !s ? true
+        : s === "mine" ? needsMyReply(r)
+        : s === "noreply" ? missingReplies(r).length > 0
+        : r.status === s;
 
       async function load() {
         try {
@@ -56,18 +70,32 @@
         }
       }
 
+      function actions(r) {
+        if (!myDept || !r.departments.includes(myDept)) return "";
+        const mine = replyOf(r, myDept);
+        if (!mine) return `
+          <input type="text" placeholder="Note (optional)" data-note="${r.id}" maxlength="300">
+          <button class="btn approve small" data-reply="accepted" data-id="${r.id}">&#10003; Accept</button>
+          <button class="btn reject small" data-reply="rejected" data-id="${r.id}">&#10007; Reject</button>`;
+        const other = mine.decision === "accepted" ? "rejected" : "accepted";
+        return `
+          <span class="item-meta" style="margin:0">${deptName} replied.</span>
+          <button class="btn ghost small" data-change="${other}" data-id="${r.id}">Change to ${other === "accepted" ? "Accept" : "Reject"}</button>
+          <button class="btn ghost small" data-undo="${r.id}">Undo ${deptName} reply</button>`;
+      }
+
       function render() {
         const kind = document.getElementById("kind").value;
         const q = document.getElementById("search").value.trim().toLowerCase();
         const byKind = rows.filter(r => !kind || r.kind === kind);
 
         document.getElementById("statusTabs").innerHTML = STATUSES.map(([v, t]) => {
-          const n = byKind.filter(r => !v || r.status === v).length;
+          const n = byKind.filter(r => matches(r, v)).length;
           return `<button class="tab ${v === status ? "active" : ""}" data-s="${v}">${t}<span class="count">${n}</span></button>`;
         }).join("");
 
         const shown = byKind
-          .filter(r => !status || r.status === status)
+          .filter(r => matches(r, status))
           .filter(r => !q || [r.machine_no, r.sample_option, r.defect, r.comment, personName(r.creator), r.sentTo]
             .join(" ").toLowerCase().includes(q));
 
@@ -77,23 +105,19 @@
               <div>
                 <div class="item-title"><span class="kind-tag ${r.kind}">${r.kind}</span>
                   Machine ${escapeHtml(r.machine_no)} · ${escapeHtml(submissionLabel(r))}</div>
-                <div class="item-meta">By ${escapeHtml(personName(r.creator))}${r.sentTo ? ` → ${escapeHtml(r.sentTo)}` : ""} · ${fmtDate(r.created_at)}
-                  ${r.reviewer ? ` · ${r.status} by ${escapeHtml(personName(r.reviewer))} ${fmtDate(r.reviewed_at)}` : ""}</div>
+                <div class="item-meta">By ${escapeHtml(personName(r.creator))}${r.sentTo ? ` → ${escapeHtml(r.sentTo)}` : ""} · ${fmtDate(r.created_at)}</div>
               </div>
               ${statusBadge(r.status)}
             </div>
             ${r.comment ? `<div class="item-body">${escapeHtml(r.comment)}</div>` : ""}
-            ${r.review_note ? `<div class="item-meta">Note: ${escapeHtml(r.review_note)}</div>` : ""}
+            ${replyBadges(r)}
+            ${r.review_note && !r.replies.length ? `<div class="item-meta">Note: ${escapeHtml(r.review_note)}</div>` : ""}
             <div class="item-actions">
-              ${r.status === "pending" ? `
-                <input type="text" placeholder="Note (optional)" data-note="${r.id}" maxlength="300">
-                <button class="btn approve small" data-act="approved" data-id="${r.id}">&#10003; Approve</button>
-                <button class="btn reject small" data-act="rejected" data-id="${r.id}">&#10007; Reject</button>`
-              : `<button class="btn ghost small" data-act="pending" data-id="${r.id}">Move back to pending</button>`}
+              ${actions(r)}
               ${me.can_delete ? `<button class="btn reject small" data-del="${r.id}">&#128465; Delete</button>` : ""}
             </div>
           </div>`).join("")
-          : `<div class="empty">No ${status || ""} submissions.</div>`;
+          : `<div class="empty">Nothing here.</div>`;
       }
 
       document.getElementById("statusTabs").addEventListener("click", e => {
@@ -102,6 +126,9 @@
       });
       document.getElementById("kind").addEventListener("change", render);
       document.getElementById("search").addEventListener("input", render);
+
+      const replyError = error => toast(error.code === "42P01" || error.code === "PGRST205"
+        ? "The database needs an update: run supabase/department_replies.sql in Supabase." : error.message, "error");
 
       document.getElementById("list").addEventListener("click", async e => {
         const del = e.target.closest("button[data-del]");
@@ -114,21 +141,34 @@
           load();
           return;
         }
-        const b = e.target.closest("button[data-act]"); if (!b) return;
-        const id = Number(b.dataset.id);
-        const noteEl = document.querySelector(`[data-note="${id}"]`);
-        const update = { status: b.dataset.act };
-        if (noteEl) update.review_note = noteEl.value.trim() || null;
+
+        const b = e.target.closest("button[data-reply], button[data-change], button[data-undo]");
+        if (!b) return;
+        const id = Number(b.dataset.id || b.dataset.undo);
         b.disabled = true;
-        const { error } = await sb.from("submissions").update(update).eq("id", id);
-        if (error) { toast(error.message, "error"); b.disabled = false; return; }
-        toast(b.dataset.act === "pending" ? "Moved back to pending" : `Submission ${b.dataset.act}`);
+        let res, msg;
+        if (b.dataset.reply) {
+          const note = document.querySelector(`[data-note="${id}"]`).value.trim() || null;
+          res = await sb.from("submission_replies").insert({ submission_id: id, department: myDept, decision: b.dataset.reply, note });
+          msg = `${deptName}: ${b.dataset.reply}`;
+        } else if (b.dataset.change) {
+          res = await sb.from("submission_replies").update({ decision: b.dataset.change })
+            .eq("submission_id", id).eq("department", myDept);
+          msg = `${deptName} reply changed to ${b.dataset.change}`;
+        } else {
+          if (!confirm(`Remove the ${deptName} reply? It will show as "did not reply" again.`)) { b.disabled = false; return; }
+          res = await sb.from("submission_replies").delete().eq("submission_id", id).eq("department", myDept);
+          msg = `${deptName} reply removed`;
+        }
+        if (res.error) { replyError(res.error); b.disabled = false; return; }
+        toast(msg, b.dataset.reply === "rejected" || b.dataset.change === "rejected" ? "error" : "ok");
         load();
       });
 
-      // Live: reload when a supervisor submits or another leader reviews
+      // Live: reload when a supervisor submits or a department replies
       sb.channel("submissions-live")
         .on("postgres_changes", { event: "*", schema: "public", table: "submissions" }, () => load())
+        .on("postgres_changes", { event: "*", schema: "public", table: "submission_replies" }, () => load())
         .subscribe();
 
       load();

@@ -1,0 +1,385 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Replies report – Greige Inspection System</title>
+  <link rel="preconnect" href="https://cdn.jsdelivr.net"><link rel="preconnect" href="https://envbdzsnwhtssvyfttgn.supabase.co" crossorigin>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body class="guard">
+  <header class="topbar" id="topbar"></header>
+
+  <main>
+    <div class="panel-head">
+      <div>
+        <h1 class="page-title">Replies report</h1>
+        <p class="page-sub" style="margin:0">How Knitting Production and Knitting Engineering replied to the samples and defects sent to them.</p>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button class="btn ghost" id="exportSummary">&#8681; Export summary CSV</button>
+        <button class="btn" id="exportData">&#8681; Export details CSV</button>
+      </div>
+    </div>
+
+    <div class="filters" style="margin-top:20px">
+      <div>
+        <label for="range">Period</label>
+        <select id="range">
+          <option value="0">Today</option>
+          <option value="7">Last 7 days</option>
+          <option value="30" selected>Last 30 days</option>
+          <option value="90">Last 90 days</option>
+          <option value="month">This month</option>
+          <option value="all">All time</option>
+          <option value="custom">Custom...</option>
+        </select>
+      </div>
+      <div class="custom" hidden><label for="from">From</label><input id="from" type="date"></div>
+      <div class="custom" hidden><label for="to">To</label><input id="to" type="date"></div>
+      <div>
+        <label for="kind">Type</label>
+        <select id="kind">
+          <option value="">Samples & Defects</option>
+          <option value="sample">Samples</option>
+          <option value="defect">Defects</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="dept-cards" id="deptCards"><div class="loading">Loading...</div></div>
+
+    <div class="charts" id="dayCharts"></div>
+
+    <section class="panel">
+      <div class="panel-head"><h3>Summary by department and type</h3></div>
+      <div class="table-wrap"><table id="summaryTable"></table></div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head"><h3>Replies by person</h3></div>
+      <div class="table-wrap"><table id="peopleTable"></table></div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head">
+        <h3>All records <span id="rowCount" style="color:var(--muted);font-weight:400"></span></h3>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <select id="fDept" style="margin:0;width:auto">
+            <option value="">Any department</option>
+            <option value="production">Production</option>
+            <option value="engineering">Engineering</option>
+          </select>
+          <select id="fState" style="margin:0;width:auto">
+            <option value="">Any reply</option>
+            <option value="accepted">Accepted</option>
+            <option value="rejected">Rejected</option>
+            <option value="none">Did not reply</option>
+          </select>
+        </div>
+      </div>
+      <div class="table-wrap" style="max-height:520px;overflow:auto"><table id="table"></table></div>
+    </section>
+  </main>
+
+  <div id="tooltip"></div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/dist/umd/supabase.min.js"></script>
+  <script src="config.js"></script>
+  <script src="leader-alerts.js"></script>
+  <script src="app.js"></script>
+  <script>
+    (async () => {
+      const me = await requireRole(["team_leader"]);
+      if (!me) return;
+      // Director only
+      if (!me.can_delete) { location.replace("dashboard.html?denied=1"); return; }
+
+      let rows = [];
+      let range = {};
+      const SERIES = { production: "var(--series-1)", engineering: "var(--series-2)" };
+      const STATE_LABEL = { accepted: "Accepted", rejected: "Rejected", none: "Did not reply" };
+
+      const dayKey = d => { const x = new Date(d); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}-${String(x.getDate()).padStart(2, "0")}`; };
+      const startOfDay = d => { const x = new Date(d); x.setHours(0, 0, 0, 0); return x; };
+      const pct = (a, b) => (b ? Math.round((a / b) * 100) + "%" : "—");
+      const fmtDur = ms => {
+        if (ms == null || isNaN(ms)) return "—";
+        const m = Math.round(ms / 60000);
+        if (m < 60) return m + " min";
+        const h = m / 60;
+        return h < 48 ? h.toFixed(1) + " h" : (h / 24).toFixed(1) + " days";
+      };
+      const avg = list => (list.length ? list.reduce((a, b) => a + b, 0) / list.length : null);
+
+      function getRange() {
+        const v = document.getElementById("range").value;
+        const today = startOfDay(new Date());
+        const tomorrow = new Date(today); tomorrow.setDate(today.getDate() + 1);
+        document.querySelectorAll(".custom").forEach(el => (el.hidden = v !== "custom"));
+        if (v === "all") return { from: null, to: null };
+        if (v === "month") return { from: new Date(today.getFullYear(), today.getMonth(), 1), to: tomorrow };
+        if (v === "custom") {
+          const f = document.getElementById("from").value, t = document.getElementById("to").value;
+          const to = t ? new Date(t + "T00:00:00") : new Date(today);
+          to.setDate(to.getDate() + 1);
+          return { from: f ? new Date(f + "T00:00:00") : null, to };
+        }
+        const from = new Date(today); from.setDate(today.getDate() - Number(v) + (v === "0" ? 0 : 1));
+        return { from, to: tomorrow };
+      }
+
+      // One line per (submission, department it was sent to)
+      const stateOf = (r, d) => (replyOf(r, d) || {}).decision || "none";
+      const lines = () => rows.flatMap(r => r.departments.map(d => {
+        const x = replyOf(r, d);
+        return { r, d, state: x ? x.decision : "none", reply: x,
+                 ms: x ? new Date(x.replied_at) - new Date(r.created_at) : null };
+      }));
+
+      async function load() {
+        range = getRange();
+        try {
+          rows = await fetchSubmissions({
+            kind: document.getElementById("kind").value,
+            from: range.from && range.from.toISOString(),
+            to: range.to && range.to.toISOString()
+          });
+          render();
+        } catch (ex) {
+          document.getElementById("deptCards").innerHTML = `<div class="empty">Could not load: ${escapeHtml(ex.message)}</div>`;
+        }
+      }
+
+      function stats(list) {
+        const acc = list.filter(l => l.state === "accepted").length;
+        const rej = list.filter(l => l.state === "rejected").length;
+        const none = list.filter(l => l.state === "none").length;
+        const replied = acc + rej;
+        return { sent: list.length, acc, rej, none, replied,
+                 accRate: pct(acc, replied), rejRate: pct(rej, replied), replyRate: pct(replied, list.length),
+                 avgMs: avg(list.filter(l => l.ms != null && l.ms >= 0).map(l => l.ms)) };
+      }
+
+      /* ---------- tooltip ---------- */
+      const tip = document.getElementById("tooltip");
+      document.addEventListener("mousemove", e => {
+        const t = e.target.closest("[data-tip]");
+        if (!t) { tip.style.opacity = 0; return; }
+        tip.innerHTML = t.dataset.tip;
+        tip.style.opacity = 1;
+        const x = Math.min(e.clientX + 14, window.innerWidth - tip.offsetWidth - 8);
+        tip.style.left = x + "px";
+        tip.style.top = (e.clientY - tip.offsetHeight - 10) + "px";
+      });
+
+      function deptCards(all) {
+        document.getElementById("deptCards").innerHTML = DEPARTMENTS.map(d => {
+          const s = stats(all.filter(l => l.d === d.key));
+          const w = n => (s.sent ? (n / s.sent) * 100 : 0);
+          return `
+          <section class="panel dept-card">
+            <h3><i style="background:${SERIES[d.key]}"></i>${d.job}</h3>
+            <div class="dept-nums">
+              <div><span>${s.sent}</span><small>Sent to them</small></div>
+              <div class="acc"><span>${s.acc}</span><small>&#10003; Accepted</small></div>
+              <div class="rej"><span>${s.rej}</span><small>&#10007; Rejected</small></div>
+              <div class="none"><span>${s.none}</span><small>&#8987; Did not reply</small></div>
+            </div>
+            <div class="split" data-tip="<b>${d.job}</b><br>Accepted: ${s.acc}<br>Rejected: ${s.rej}<br>Did not reply: ${s.none}">
+              ${s.acc ? `<div class="acc" style="width:${w(s.acc)}%"></div>` : ""}
+              ${s.rej ? `<div class="rej" style="width:${w(s.rej)}%"></div>` : ""}
+              ${s.none ? `<div class="none" style="width:${w(s.none)}%"></div>` : ""}
+            </div>
+            <div class="dept-foot">
+              <span>Accepted <strong>${s.accRate}</strong> of replies</span>
+              <span>Rejected <strong>${s.rejRate}</strong></span>
+              <span>Replied to <strong>${s.replyRate}</strong></span>
+              <span>Avg reply time <strong>${fmtDur(s.avgMs)}</strong></span>
+            </div>
+          </section>`;
+        }).join("");
+      }
+
+      function dayCharts(all) {
+        let from = range.from ? startOfDay(range.from) : null;
+        let to = range.to ? new Date(range.to) : startOfDay(new Date());
+        if (!from) {
+          if (!rows.length) { document.getElementById("dayCharts").innerHTML = ""; return; }
+          from = startOfDay(rows[rows.length - 1].created_at);
+          to = new Date(startOfDay(new Date()).getTime() + 86400000);
+        }
+        const days = [];
+        for (let d = new Date(from); d < to && days.length < 370; d.setDate(d.getDate() + 1)) days.push(dayKey(d));
+        const every = Math.ceil(days.length / 10);
+
+        document.getElementById("dayCharts").innerHTML = DEPARTMENTS.map(dep => {
+          const c = {};
+          all.filter(l => l.d === dep.key).forEach(l => {
+            const k = dayKey(l.r.created_at);
+            c[k] = c[k] || { accepted: 0, rejected: 0, none: 0 };
+            c[k][l.state]++;
+          });
+          const tot = k => c[k] ? c[k].accepted + c[k].rejected + c[k].none : 0;
+          const peak = Math.max(1, ...days.map(tot));
+          const ticks = [peak, Math.round(peak / 2)].filter((v, i, a) => v > 0 && a.indexOf(v) === i);
+          return `
+          <section class="panel">
+            <div class="panel-head">
+              <h3>${dep.job} – replies per day</h3>
+              <div class="legend">
+                <span><i class="acc"></i>Accepted</span><span><i class="rej"></i>Rejected</span><span><i class="none"></i>Did not reply</span>
+              </div>
+            </div>
+            <div class="cols">
+              ${ticks.map(t => `<div class="gridline" style="bottom:${(t / peak) * 100}%"><span>${t}</span></div>`).join("")}
+              ${days.map(k => {
+                const v = c[k] || { accepted: 0, rejected: 0, none: 0 };
+                return `<div class="col" data-tip="<b>${k}</b> · ${dep.name}<br>Accepted: ${v.accepted}<br>Rejected: ${v.rejected}<br>Did not reply: ${v.none}">
+                  ${v.accepted ? `<div class="seg" style="height:${(v.accepted / peak) * 100}%;background:var(--good)"></div>` : ""}
+                  ${v.rejected ? `<div class="seg" style="height:${(v.rejected / peak) * 100}%;background:var(--bad)"></div>` : ""}
+                  ${v.none ? `<div class="seg" style="height:${(v.none / peak) * 100}%;background:#d6a54a"></div>` : ""}
+                </div>`;
+              }).join("")}
+            </div>
+            <div class="col-labels" style="overflow:visible">${days.map((d, i) => `<span style="overflow:visible">${i % every === 0 ? d.slice(5) : ""}</span>`).join("")}</div>
+          </section>`;
+        }).join("");
+      }
+
+      const SUMMARY_COLS = ["Department", "Type", "Sent", "Accepted", "Rejected", "Did not reply", "Accept %", "Reject %", "Reply %", "Avg reply time"];
+      function summaryRows(all) {
+        const out = [];
+        DEPARTMENTS.forEach(d => {
+          [["sample", "Samples"], ["defect", "Defects"], ["", "Total"]].forEach(([k, t]) => {
+            const s = stats(all.filter(l => l.d === d.key && (!k || l.r.kind === k)));
+            out.push({ total: !k, cells: [d.job, t, s.sent, s.acc, s.rej, s.none, s.accRate, s.rejRate, s.replyRate, fmtDur(s.avgMs)] });
+          });
+        });
+        const s = stats(all);
+        out.push({ total: true, cells: ["Both departments", "Total", s.sent, s.acc, s.rej, s.none, s.accRate, s.rejRate, s.replyRate, fmtDur(s.avgMs)] });
+        return out;
+      }
+
+      const PEOPLE_COLS = ["Person", "Department", "Accepted", "Rejected", "Total replies", "Accept %", "Avg reply time", "Last reply"];
+      function peopleRows(all) {
+        const map = new Map();
+        all.filter(l => l.reply).forEach(l => {
+          const key = l.reply.replied_by + "|" + l.d;
+          if (!map.has(key)) map.set(key, { name: personName(l.reply.replier) || "—", d: l.d, list: [] });
+          map.get(key).list.push(l);
+        });
+        return [...map.values()]
+          .map(p => {
+            const s = stats(p.list);
+            const last = p.list.map(l => l.reply.replied_at).sort().pop();
+            return [p.name, DEPT[p.d].name, s.acc, s.rej, s.replied, s.accRate, fmtDur(s.avgMs), fmtDate(last)];
+          })
+          .sort((a, b) => a[1].localeCompare(b[1]) || b[4] - a[4]);
+      }
+
+      const replyText = (r, d) => {
+        if (!r.departments.includes(d)) return "Not sent";
+        const x = replyOf(r, d);
+        return x ? `${STATE_LABEL[x.decision]} by ${personName(x.replier) || "—"}` : "Did not reply";
+      };
+      const DETAIL_COLS = [
+        ["ID", r => r.id],
+        ["Date", r => fmtDate(r.created_at)],
+        ["Type", r => r.kind],
+        ["Machine", r => r.machine_no],
+        ["Option / defect", r => submissionLabel(r)],
+        ["Supervisor", r => personName(r.creator)],
+        ["Sent to", r => r.sentTo],
+        ["Production reply", r => replyText(r, "production")],
+        ["Production replied at", r => fmtDate((replyOf(r, "production") || {}).replied_at)],
+        ["Production note", r => (replyOf(r, "production") || {}).note || ""],
+        ["Engineering reply", r => replyText(r, "engineering")],
+        ["Engineering replied at", r => fmtDate((replyOf(r, "engineering") || {}).replied_at)],
+        ["Engineering note", r => (replyOf(r, "engineering") || {}).note || ""],
+        ["Final status", r => r.status]
+      ];
+
+      const filteredDetails = () => {
+        const fd = document.getElementById("fDept").value, fs = document.getElementById("fState").value;
+        return rows.filter(r => {
+          const ds = fd ? [fd] : r.departments;
+          return ds.some(d => r.departments.includes(d) && (!fs || stateOf(r, d) === fs));
+        });
+      };
+
+      function replyCell(r, d) {
+        if (!r.departments.includes(d)) return `<span class="item-meta">Not sent</span>`;
+        const x = replyOf(r, d);
+        if (!x) return `<span class="cell-reply none">&#8987; Did not reply</span>`;
+        return `<span class="cell-reply ${x.decision}">${x.decision === "accepted" ? "&#10003;" : "&#10007;"} ${STATE_LABEL[x.decision]}
+          <small>${escapeHtml(personName(x.replier))} · ${fmtDate(x.replied_at)}</small>
+          ${x.note ? `<small>“${escapeHtml(x.note)}”</small>` : ""}</span>`;
+      }
+
+      function renderDetails() {
+        const list = filteredDetails();
+        document.getElementById("rowCount").textContent = `(${list.length})`;
+        document.getElementById("table").innerHTML = `
+          <thead><tr><th>Date</th><th>Type</th><th>Machine</th><th>Option / defect</th><th>Supervisor</th>
+            <th>Production</th><th>Engineering</th><th>Final</th></tr></thead>
+          <tbody>${list.length ? list.map(r => `<tr>
+              <td>${fmtDate(r.created_at)}</td>
+              <td><span class="kind-tag ${r.kind}">${r.kind}</span></td>
+              <td>${escapeHtml(r.machine_no)}</td>
+              <td>${escapeHtml(submissionLabel(r))}</td>
+              <td>${escapeHtml(personName(r.creator))}</td>
+              <td>${replyCell(r, "production")}</td>
+              <td>${replyCell(r, "engineering")}</td>
+              <td>${statusBadge(r.status)}</td></tr>`).join("")
+            : `<tr><td colspan="8" class="empty">No records for these filters</td></tr>`}</tbody>`;
+      }
+
+      function render() {
+        const all = lines();
+        deptCards(all);
+        dayCharts(all);
+
+        document.getElementById("summaryTable").innerHTML = `
+          <thead><tr>${SUMMARY_COLS.map((c, i) => `<th class="${i > 1 ? "num" : ""}">${c}</th>`).join("")}</tr></thead>
+          <tbody>${summaryRows(all).map(row => `<tr class="${row.total ? "total" : ""}">${row.cells.map((c, i) =>
+            `<td class="${i > 1 ? "num" : ""}">${escapeHtml(c)}</td>`).join("")}</tr>`).join("")}</tbody>`;
+
+        const people = peopleRows(all);
+        document.getElementById("peopleTable").innerHTML = `
+          <thead><tr>${PEOPLE_COLS.map((c, i) => `<th class="${i > 1 && i < 7 ? "num" : ""}">${c}</th>`).join("")}</tr></thead>
+          <tbody>${people.length ? people.map(row => `<tr>${row.map((c, i) =>
+            `<td class="${i > 1 && i < 7 ? "num" : ""}">${escapeHtml(c)}</td>`).join("")}</tr>`).join("")
+            : `<tr><td colspan="${PEOPLE_COLS.length}" class="empty">No replies in this period</td></tr>`}</tbody>`;
+
+        renderDetails();
+      }
+
+      const stamp = () => dayKey(new Date());
+      document.getElementById("exportData").onclick = () => {
+        const list = filteredDetails();
+        if (!list.length) return toast("Nothing to export for these filters", "error");
+        downloadCsv(`replies-details-${stamp()}.csv`, DETAIL_COLS, list);
+      };
+      document.getElementById("exportSummary").onclick = () => {
+        if (!rows.length) return toast("Nothing to export for these filters", "error");
+        const all = lines();
+        const out = summaryRows(all).map(x => ["Summary", ...x.cells]);
+        const people = peopleRows(all).map(p => ["Person", p[1], p[0], "", p[2], p[3], "", p[5], "", "", p[6]]);
+        downloadCsv(`replies-summary-${stamp()}.csv`,
+          ["Section", ...SUMMARY_COLS].map((c, i) => [c, r => r[i]]), [...out, ...people]);
+      };
+
+      ["range", "from", "to", "kind"].forEach(id => document.getElementById(id).addEventListener("change", load));
+      ["fDept", "fState"].forEach(id => document.getElementById(id).addEventListener("change", renderDetails));
+
+      sb.channel("replies-report-live")
+        .on("postgres_changes", { event: "*", schema: "public", table: "submissions" }, () => load())
+        .on("postgres_changes", { event: "*", schema: "public", table: "submission_replies" }, () => load())
+        .subscribe();
+
+      load();
+    })();
+  </script>
+</body>
+</html>

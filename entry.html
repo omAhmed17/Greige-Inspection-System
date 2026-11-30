@@ -93,13 +93,16 @@
       document.getElementById("comment").placeholder = isSample ? "Write your comment..." : "Any extra details...";
 
       let option = null;
-      let recipients = [];      // [{ id, name }] – one or both team leaders
+      let depts = [];           // departments that can be chosen (with their users)
+      let recipients = [];      // chosen departments – one or both
 
-      // Who it goes to: Knitting Production and/or Knitting Engineering (at least one)
+      // Who it goes to: Knitting Production and/or Knitting Engineering (at least one).
+      // Every user of a chosen department receives it and can reply for the department.
       const recEl = document.getElementById("recipients");
-      fetchRecipients().then(recs => {
-        recEl.innerHTML = recs.length
-          ? recs.map(r => `<button type="button" class="opt" data-r="${r.id}">${escapeHtml(r.job_description)}</button>`).join("")
+      fetchDepartments().then(list => {
+        depts = list;
+        recEl.innerHTML = list.length
+          ? list.map(d => `<button type="button" class="opt" data-d="${d.key}">${escapeHtml(d.job)}</button>`).join("")
           : `<span class="error" style="display:block">No Knitting Production / Engineering users found.</span>`;
       }).catch(ex => {
         recEl.innerHTML = `<span class="error" style="display:block">Could not load: ${escapeHtml(ex.message)}</span>`;
@@ -107,7 +110,8 @@
       recEl.addEventListener("click", e => {
         const b = e.target.closest(".opt"); if (!b) return;
         b.classList.toggle("selected");
-        recipients = [...recEl.querySelectorAll(".opt.selected")].map(x => ({ id: x.dataset.r, name: x.textContent }));
+        const chosen = [...recEl.querySelectorAll(".opt.selected")].map(x => x.dataset.d);
+        recipients = depts.filter(d => chosen.includes(d.key));
         updateSummary();
       });
       const picker = renderMachinePicker(document.getElementById("picker"), updateSummary);
@@ -148,7 +152,7 @@
           `Machine: <strong>${m || "—"}</strong>` +
           (isSample ? ` &nbsp;·&nbsp; Option: <strong>${escapeHtml(option || "—")}</strong>` : "") +
           (isSample && !d ? "" : ` &nbsp;·&nbsp; Defect: <strong>${escapeHtml(d || "—")}</strong>`) +
-          ` &nbsp;·&nbsp; To: <strong>${escapeHtml(recipients.map(r => r.name).join(" + ") || "—")}</strong>`;
+          ` &nbsp;·&nbsp; To: <strong>${escapeHtml(recipients.map(r => r.job).join(" + ") || "—")}</strong>`;
       }
       updateSummary();
 
@@ -169,8 +173,9 @@
 
         const btn = document.getElementById("submitBtn");
         btn.disabled = true; btn.textContent = "Submitting...";
+        const ids = recipients.flatMap(d => d.ids);
         const row = { kind: cfg.kind, machine_no: machine, comment: comment || null,
-                      assigned_to: recipients[0].id, recipients: recipients.map(r => r.id) };
+                      assigned_to: ids[0], recipients: ids, departments: recipients.map(d => d.key) };
         if (isSample) row.sample_option = option;
         if (defect) row.defect = defect;
 
@@ -178,7 +183,7 @@
         btn.disabled = false; btn.textContent = "Submit for approval";
         if (error) {
           err.textContent = error.code === "PGRST204"
-            ? "The database needs an update: run supabase/multi_recipients.sql in Supabase."
+            ? "The database needs an update: run supabase/department_replies.sql in Supabase."
             : error.message;
           err.style.display = "block"; return;
         }
@@ -197,6 +202,10 @@
       // Status of my recent submissions, to notice approvals / rejections
       let lastStatus = null;   // id -> status
       let lastSig = "";
+      // changes when the status or any department reply changes
+      const sigOf = r => r.id + r.status + (r.reviewed_at || "") + (r.review_note || "") +
+        (r.replies || []).map(x => x.department + x.decision + x.replied_at).sort().join(",");
+      let withReplies = true;
 
       async function loadRecent() {
         const el = document.getElementById("recent");
@@ -208,7 +217,7 @@
                                   r.status === "rejected" ? "error" : "ok"));
           }
           lastStatus = Object.fromEntries(rows.map(r => [r.id, r.status]));
-          lastSig = rows.map(r => r.id + r.status + (r.reviewed_at || "") + (r.review_note || "")).join("|");
+          lastSig = rows.map(sigOf).join("|");
           el.innerHTML = rows.length ? rows.map(r => `
             <div class="item ${r.kind}">
               <div class="item-head">
@@ -219,7 +228,8 @@
                 ${statusBadge(r.status)}
               </div>
               ${r.comment ? `<div class="item-body">${escapeHtml(r.comment)}</div>` : ""}
-              ${r.review_note ? `<div class="item-meta">Team leader note: ${escapeHtml(r.review_note)}</div>` : ""}
+              ${replyBadges(r)}
+              ${r.review_note && !r.replies.length ? `<div class="item-meta">Team leader note: ${escapeHtml(r.review_note)}</div>` : ""}
             </div>`).join("") : `<div class="empty">Nothing submitted yet.</div>`;
         } catch (ex) {
           el.innerHTML = `<div class="empty">Could not load: ${escapeHtml(ex.message)}</div>`;
@@ -235,11 +245,12 @@
         polling = true;
         try {
           const { data, error } = await sb.from("submissions")
-            .select("id, status, reviewed_at, review_note")
+            .select("id, status, reviewed_at, review_note" + (withReplies ? ", replies:submission_replies(department, decision, replied_at)" : ""))
             .eq("created_by", me.id).eq("kind", cfg.kind)
             .order("created_at", { ascending: false }).limit(15);
+          if (error && error.code === "PGRST200") withReplies = false;
           if (!error) {
-            const sig = data.map(r => r.id + r.status + (r.reviewed_at || "") + (r.review_note || "")).join("|");
+            const sig = data.map(sigOf).join("|");
             if (sig !== lastSig) await loadRecent();
           }
         } finally { polling = false; }

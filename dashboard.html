@@ -88,7 +88,13 @@
               <div><span>${approved}</span><small>Approved</small></div>
             </div>
             <div class="open">Open Analytics &rarr;</div>
-          </a>`;
+          </a>` + (me.can_delete ? `
+          <a class="module-card samples" href="replies.html">
+            <div class="icon">&#9745;</div>
+            <h2>Replies report</h2>
+            <p>How much Production and Engineering accepted, rejected or did not reply — charts and detailed tables.</p>
+            <div class="open">Open Replies report &rarr;</div>
+          </a>` : "");
       }
     })();
   </script>
