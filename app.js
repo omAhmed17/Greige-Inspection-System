@@ -243,9 +243,11 @@ function fmtDate(iso) {
   return iso ? new Date(iso).toLocaleString() : "";
 }
 
+const statusLabel = status => status === "rejected" ? "Refused Discussion" : status;
+
 function statusBadge(status) {
   const icon = { pending: "&#9203;", approved: "&#10003;", rejected: "&#10007;" }[status];
-  return `<span class="status ${status}">${icon} ${status}</span>`;
+  return `<span class="status ${status}">${icon} ${statusLabel(status)}</span>`;
 }
 
 function toast(msg, type = "ok") {
@@ -379,7 +381,7 @@ function replyBadges(r) {
     if (!x) return `<div class="reply none"><span class="reply-dept">${DEPT[d].name}</span>
       <span class="reply-state">&#8987; Did not reply</span></div>`;
     return `<div class="reply ${x.decision}"><span class="reply-dept">${DEPT[d].name}</span>
-      <span class="reply-state">${x.decision === "accepted" ? "&#10003; Accepted" : "&#10007; Rejected"}</span>
+      <span class="reply-state">${x.decision === "accepted" ? "&#10003; Accepted" : "&#10007; Refused Discussion"}</span>
       <span class="reply-by">by ${escapeHtml(personName(x.replier) || "—")} · ${fmtDate(x.replied_at)}</span>
       ${x.note ? `<div class="reply-note">${escapeHtml(x.note)}</div>` : ""}</div>`;
   }).join("")}</div>`;

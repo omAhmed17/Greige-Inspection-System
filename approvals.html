@@ -46,12 +46,12 @@
       const deptName = myDept ? DEPT[myDept].name : "";
 
       if (myDept) document.querySelector(".page-sub").textContent =
-        `Samples and defects sent to ${DEPT[myDept].job}. Accept or reject each one for ${deptName}; the other department replies for itself.`;
+        `Samples and defects sent to ${DEPT[myDept].job}. Choose Accept or Refused Discussion for each one for ${deptName}; the other department replies for itself.`;
 
       // "mine" = sent to my department and my department did not reply yet
       const STATUSES = [
         ...(myDept ? [["mine", `Waiting for ${deptName} reply`]] : [["noreply", "Someone did not reply"]]),
-        ["pending", "Pending"], ["approved", "Approved"], ["rejected", "Rejected"], ["", "All"]];
+        ["pending", "Pending"], ["approved", "Approved"], ["rejected", "Refused Discussion"], ["", "All"]];
       let status = STATUSES[0][0];
       let rows = [];
 
@@ -76,11 +76,11 @@
         if (!mine) return `
           <input type="text" placeholder="Note (optional)" data-note="${r.id}" maxlength="300">
           <button class="btn approve small" data-reply="accepted" data-id="${r.id}">&#10003; Accept</button>
-          <button class="btn reject small" data-reply="rejected" data-id="${r.id}">&#10007; Reject</button>`;
+          <button class="btn reject small" data-reply="rejected" data-id="${r.id}">&#10007; Refused Discussion</button>`;
         const other = mine.decision === "accepted" ? "rejected" : "accepted";
         return `
           <span class="item-meta" style="margin:0">${deptName} replied.</span>
-          <button class="btn ghost small" data-change="${other}" data-id="${r.id}">Change to ${other === "accepted" ? "Accept" : "Reject"}</button>
+          <button class="btn ghost small" data-change="${other}" data-id="${r.id}">Change to ${other === "accepted" ? "Accept" : "Refused Discussion"}</button>
           <button class="btn ghost small" data-undo="${r.id}">Undo ${deptName} reply</button>`;
       }
 

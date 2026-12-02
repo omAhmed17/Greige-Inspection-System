@@ -12,10 +12,7 @@
 
   <main>
     <div class="panel-head">
-      <div>
-        <h1 class="page-title">Analytics</h1>
-        <p class="page-sub" style="margin:0">Samples and defects by day, machine, option and supervisor.</p>
-      </div>
+ 
       <div style="display:flex;gap:8px;flex-wrap:wrap">
         <button class="btn ghost" id="exportSummary">&#8681; Export summary CSV</button>
         <button class="btn" id="exportData">&#8681; Export data CSV</button>
@@ -51,7 +48,7 @@
           <option value="">All statuses</option>
           <option value="pending">Pending</option>
           <option value="approved">Approved</option>
-          <option value="rejected">Rejected</option>
+          <option value="rejected">Refused Discussion</option>
         </select>
       </div>
       <div>
@@ -74,10 +71,9 @@
         </div>
         <div id="perDay"></div>
       </section>
-      <section class="panel"><h3>Top machines</h3><div id="byMachine"></div></section>
+      <section class="panel"><h3>risky machine</h3><div id="byMachine"></div></section>
       <section class="panel"><h3>Top defects</h3><div id="byDefect"></div></section>
       <section class="panel"><h3>Sample options</h3><div id="byOption"></div></section>
-      <section class="panel"><h3>By supervisor</h3><div id="bySupervisor"></div></section>
     </div>
 
     <section class="panel">
@@ -210,7 +206,7 @@
         const reviewed = n("approved") + n("rejected");
         document.getElementById("kpis").innerHTML = [
           ["Total", rows.length], ["Samples", samples.length], ["Defects", defects.length],
-          ["Pending", n("pending")], ["Approved", n("approved")], ["Rejected", n("rejected")],
+          ["Pending", n("pending")], ["Approved", n("approved")], ["Refused Discussion", n("rejected")],
           ["Approval rate", reviewed ? Math.round((n("approved") / reviewed) * 100) + "%" : "—"]
         ].map(([k, v]) => `<div class="kpi"><small>${k}</small><span>${v}</span></div>`).join("");
 
@@ -236,7 +232,7 @@
         ["Defect", r => r.defect || ""],
         ["Comment", r => r.comment || ""],
         ["Supervisor", r => personName(r.creator)],
-        ["Status", r => r.status],
+        ["Status", r => statusLabel(r.status)],
         ["Reviewed by", r => personName(r.reviewer)],
         ["Reviewed at", r => fmtDate(r.reviewed_at)],
         ["Review note", r => r.review_note || ""]
@@ -255,7 +251,7 @@
         const add = (section, list) => list.forEach(([k, v]) => out.push({ section, key: k, count: v }));
         add("Total", [["All", rows.length]]);
         add("Type", countBy(rows, r => r.kind));
-        add("Status", countBy(rows, r => r.status));
+        add("Status", countBy(rows, r => statusLabel(r.status)));
         add("Sample option", countBy(rows.filter(r => r.kind === "sample"), r => r.sample_option));
         add("Defect", countBy(rows.flatMap(r => splitDefects(r.defect).map(d => ({ d }))), x => x.d));
         add("Machine", countBy(rows, r => r.machine_no));

@@ -73,7 +73,7 @@
           <select id="fState" style="margin:0;width:auto">
             <option value="">Any reply</option>
             <option value="accepted">Accepted</option>
-            <option value="rejected">Rejected</option>
+            <option value="rejected">Refused Discussion</option>
             <option value="none">Did not reply</option>
           </select>
         </div>
@@ -98,7 +98,7 @@
       let rows = [];
       let range = {};
       const SERIES = { production: "var(--series-1)", engineering: "var(--series-2)" };
-      const STATE_LABEL = { accepted: "Accepted", rejected: "Rejected", none: "Did not reply" };
+      const STATE_LABEL = { accepted: "Accepted", rejected: "Refused Discussion", none: "Did not reply" };
 
       const dayKey = d => { const x = new Date(d); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}-${String(x.getDate()).padStart(2, "0")}`; };
       const startOfDay = d => { const x = new Date(d); x.setHours(0, 0, 0, 0); return x; };
@@ -183,17 +183,17 @@
             <div class="dept-nums">
               <div><span>${s.sent}</span><small>Sent to them</small></div>
               <div class="acc"><span>${s.acc}</span><small>&#10003; Accepted</small></div>
-              <div class="rej"><span>${s.rej}</span><small>&#10007; Rejected</small></div>
+              <div class="rej"><span>${s.rej}</span><small>&#10007; Refused Discussion</small></div>
               <div class="none"><span>${s.none}</span><small>&#8987; Did not reply</small></div>
             </div>
-            <div class="split" data-tip="<b>${d.job}</b><br>Accepted: ${s.acc}<br>Rejected: ${s.rej}<br>Did not reply: ${s.none}">
+            <div class="split" data-tip="<b>${d.job}</b><br>Accepted: ${s.acc}<br>Refused Discussion: ${s.rej}<br>Did not reply: ${s.none}">
               ${s.acc ? `<div class="acc" style="width:${w(s.acc)}%"></div>` : ""}
               ${s.rej ? `<div class="rej" style="width:${w(s.rej)}%"></div>` : ""}
               ${s.none ? `<div class="none" style="width:${w(s.none)}%"></div>` : ""}
             </div>
             <div class="dept-foot">
               <span>Accepted <strong>${s.accRate}</strong> of replies</span>
-              <span>Rejected <strong>${s.rejRate}</strong></span>
+              <span>Refused Discussion <strong>${s.rejRate}</strong></span>
               <span>Replied to <strong>${s.replyRate}</strong></span>
               <span>Avg reply time <strong>${fmtDur(s.avgMs)}</strong></span>
             </div>
@@ -228,14 +228,14 @@
             <div class="panel-head">
               <h3>${dep.job} – replies per day</h3>
               <div class="legend">
-                <span><i class="acc"></i>Accepted</span><span><i class="rej"></i>Rejected</span><span><i class="none"></i>Did not reply</span>
+                <span><i class="acc"></i>Accepted</span><span><i class="rej"></i>Refused Discussion</span><span><i class="none"></i>Did not reply</span>
               </div>
             </div>
             <div class="cols">
               ${ticks.map(t => `<div class="gridline" style="bottom:${(t / peak) * 100}%"><span>${t}</span></div>`).join("")}
               ${days.map(k => {
                 const v = c[k] || { accepted: 0, rejected: 0, none: 0 };
-                return `<div class="col" data-tip="<b>${k}</b> · ${dep.name}<br>Accepted: ${v.accepted}<br>Rejected: ${v.rejected}<br>Did not reply: ${v.none}">
+                return `<div class="col" data-tip="<b>${k}</b> · ${dep.name}<br>Accepted: ${v.accepted}<br>Refused Discussion: ${v.rejected}<br>Did not reply: ${v.none}">
                   ${v.accepted ? `<div class="seg" style="height:${(v.accepted / peak) * 100}%;background:var(--good)"></div>` : ""}
                   ${v.rejected ? `<div class="seg" style="height:${(v.rejected / peak) * 100}%;background:var(--bad)"></div>` : ""}
                   ${v.none ? `<div class="seg" style="height:${(v.none / peak) * 100}%;background:#d6a54a"></div>` : ""}
@@ -247,7 +247,7 @@
         }).join("");
       }
 
-      const SUMMARY_COLS = ["Department", "Type", "Sent", "Accepted", "Rejected", "Did not reply", "Accept %", "Reject %", "Reply %", "Avg reply time"];
+      const SUMMARY_COLS = ["Department", "Type", "Sent", "Accepted", "Refused Discussion", "Did not reply", "Accept %", "Refused Discussion %", "Reply %", "Avg reply time"];
       function summaryRows(all) {
         const out = [];
         DEPARTMENTS.forEach(d => {
@@ -261,7 +261,7 @@
         return out;
       }
 
-      const PEOPLE_COLS = ["Person", "Department", "Accepted", "Rejected", "Total replies", "Accept %", "Avg reply time", "Last reply"];
+      const PEOPLE_COLS = ["Person", "Department", "Accepted", "Refused Discussion", "Total replies", "Accept %", "Avg reply time", "Last reply"];
       function peopleRows(all) {
         const map = new Map();
         all.filter(l => l.reply).forEach(l => {
@@ -297,7 +297,7 @@
         ["Engineering reply", r => replyText(r, "engineering")],
         ["Engineering replied at", r => fmtDate((replyOf(r, "engineering") || {}).replied_at)],
         ["Engineering note", r => (replyOf(r, "engineering") || {}).note || ""],
-        ["Final status", r => r.status]
+        ["Final status", r => statusLabel(r.status)]
       ];
 
       const filteredDetails = () => {
