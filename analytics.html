@@ -214,7 +214,6 @@
         hbars(document.getElementById("byMachine"), countBy(rows, r => r.machine_no));
         hbars(document.getElementById("byDefect"), countBy(defects.flatMap(r => splitDefects(r.defect).map(d => ({ d }))), x => x.d));
         hbars(document.getElementById("byOption"), SAMPLE_OPTIONS.map(o => [o, samples.filter(r => r.sample_option === o).length]).filter(x => x[1]));
-        hbars(document.getElementById("bySupervisor"), countBy(rows, r => personName(r.creator)));
 
         document.getElementById("rowCount").textContent = `(${rows.length})`;
         document.getElementById("table").innerHTML = `
